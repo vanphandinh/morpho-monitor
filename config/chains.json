@@ -49,8 +49,7 @@
         "https://rpc.monad.xyz",
         "https://rpc1.monad.xyz",
         "https://monad.drpc.org",
-        "https://monad-rpc.huginn.tech",
-        "https://rpc2.monad.xyz"
+        "https://monad-rpc.huginn.tech"
       ],
       "wsRpcUrls": ["wss://rpc.monad.xyz"]
     }
