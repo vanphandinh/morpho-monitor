@@ -339,7 +339,7 @@ async function main() {
     reader,
     lifecycleAlerts,
     drainAlerts: () => drainLifecycleAlerts({
-      filePath: PRESIGNED_FILE, updateRegistry,
+      filePath: PRESIGNED_FILE, updateRegistry, lenderAddress: LENDER_ADDRESS,
       send: (alert) => postNtfy({ server: NTFY_SERVER, topic, alert }),
       chain: CHAIN,
     }),

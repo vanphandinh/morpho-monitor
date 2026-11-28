@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildLifecycleAlert } from "./lifecycle-alert.mjs";
-import { readRegistry, parseBundleKey } from "./presigned-store.mjs";
+import { readRegistry, parseBundleKey, bundleBelongsToLender } from "./presigned-store.mjs";
 
 /** Persist one-off lifecycle transitions inside the same locked registry mutation. */
 export function queueBundleAlert(bundle, { kind, id, marketId, nonce, tier, detail }, now = () => Date.now()) {
@@ -27,6 +27,7 @@ export const LIFECYCLE_LEASE_MS = 30_000;
 export async function drainLifecycleAlerts({
   filePath, updateRegistry, send, now = () => Date.now(), logger = console,
   batchSize = 5, concurrency = 2, leaseMs = LIFECYCLE_LEASE_MS, chain = null,
+  lenderAddress = "",
 } = {}) {
   // Avoid writing the registry every 30 seconds when no alert is due.
   const elapsed = (timestamp, at) => !timestamp || !Number.isFinite(Date.parse(timestamp)) || Date.parse(timestamp) <= at;
@@ -36,7 +37,9 @@ export async function drainLifecycleAlerts({
   let snapshot;
   try { snapshot = readRegistry(filePath); }
   catch (err) { logger?.warn?.(`[presign] cannot read lifecycle alerts: ${err?.message || err}`); return { sent: 0, failed: 0 }; }
-  const bundleDue = Object.values(snapshot.bundles).some((bundle) => bundle.lifecycleAlerts?.some((alert) => due(alert, now())));
+  const bundleDue = Object.values(snapshot.bundles).some((bundle) =>
+    bundleBelongsToLender(bundle, lenderAddress, snapshot)
+    && bundle.lifecycleAlerts?.some((alert) => due(alert, now())));
   const orphanDue = Object.values(snapshot.orphanedLifecycleAlerts ?? {}).some((alert) => due(alert, now()));
   if (!bundleDue && !orphanDue) {
     return { sent: 0, failed: 0 };
@@ -47,6 +50,7 @@ export async function drainLifecycleAlerts({
   try { leased = await updateRegistry(filePath, (registry) => {
     const claimed = [];
     for (const [id, bundle] of Object.entries(registry.bundles)) {
+      if (!bundleBelongsToLender(bundle, lenderAddress, registry)) continue;
       for (const [index, alert] of (bundle.lifecycleAlerts ?? []).entries()) {
         if (!due(alert, now()) || claimed.length >= batchSize) continue;
         alert.eventId ??= randomUUID();

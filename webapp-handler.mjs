@@ -24,7 +24,7 @@ import {
   MARKET_INPUT_INVALID,
   MARKET_NOT_CONFIGURED,
 } from "./market-config.mjs";
-import { readRegistry, updateRegistry, registrySummary, marketBundles, nonceRounds, bundleKey, ACTIVE_CLAIM_CONFLICT } from "./presigned-store.mjs";
+import { readRegistry, updateRegistry, registrySummary, marketBundles, nonceRounds, bundleKey, bundleBelongsToLender, normalizeLenderAddress, ACTIVE_CLAIM_CONFLICT } from "./presigned-store.mjs";
 import { verifyPresignedBundle } from "./presign-verify.mjs";
 
 // Rate limit for /api/challenge: max 10 requests per minute per IP
@@ -264,11 +264,12 @@ export function createRequestHandler({
         return;
       }
       try {
-        const bundles = readRegistry(presignedPath).bundles;
+        const registry = readRegistry(presignedPath);
         // Multi-nonce ladder (v3): mỗi market có THỂ giữ nhiều bundle (nonce
         // liên tiếp). Trả ladder nonce tăng dần + rounds cùng nonce để browser
-        // vẽ overview và cảnh báo race.
-        const rounds = nonceRounds(bundles)
+        // vẽ overview và cảnh báo race. Chỉ bundle của LENDER_ADDRESS hiện tại:
+        // volume có thể còn bundle của lender cũ sau khi đổi .env.
+        const rounds = nonceRounds(registry, LENDER_ADDRESS, { includeAmbiguous: true })
           .map(({ nonce, entries }) => ({
             nonce,
             markets: entries
@@ -280,7 +281,7 @@ export function createRequestHandler({
           lenderAddress: LENDER_ADDRESS,
           markets: markets.map((market) => ({
             id: market.id,
-            ladder: marketBundles(bundles, market.id).map(({ key, bundle }) => ({ key, ...registrySummary(bundle) })),
+            ladder: marketBundles(registry, market.id, LENDER_ADDRESS, { includeAmbiguous: true }).map(({ key, bundle }) => ({ key, ...registrySummary(bundle) })),
           })),
           rounds,
         });
@@ -297,8 +298,8 @@ export function createRequestHandler({
       }
       try {
         const marketId = requireMarket(new URL(req.url, "http://localhost").searchParams.get("market"));
-        // v3: trả LADDER — mọi bundle của market này, nonce tăng dần.
-        const ladder = marketBundles(readRegistry(presignedPath).bundles, marketId)
+        // v3: trả LADDER — mọi bundle của market này, nonce tăng dần, chỉ lender hiện tại.
+        const ladder = marketBundles(readRegistry(presignedPath), marketId, LENDER_ADDRESS, { includeAmbiguous: true })
           .map(({ key, bundle }) => ({ key, ...registrySummary(bundle) }));
         const head = ladder[0];
         sendJson(res, 200, {
@@ -404,7 +405,7 @@ export function createRequestHandler({
           // delete EVERY bundle of this market (old per-market semantics,
           // still guarded by the active-claim check). With nonce → only that
           // ladder rung.
-          const targets = marketBundles(registry.bundles, marketId);
+          const targets = marketBundles(registry, marketId, LENDER_ADDRESS, { includeAmbiguous: true });
           if (tierIdx !== null) {
             // v3 ladder: `tier` KHÔNG kèm `nonce` là mơ hồ khi market có nhiều
             // rung — trước fix luôn sửa rung nonce thấp nhất, có thể khác rung
@@ -464,7 +465,7 @@ export function createRequestHandler({
             );
             outcome = { ok: true, deleted };
           }
-        }, { origin: "user" });
+        }, { origin: "user", lenderAddress: LENDER_ADDRESS });
         // Response only after the mutation committed (guard passed).
         sendJson(res, 200, outcome);
       } catch (err) {
@@ -529,6 +530,10 @@ export function createRequestHandler({
         if (!verified.ok) {
           throw Object.assign(new Error(`Calldata verify failed: ${verified.error}`), { code: MARKET_INPUT_INVALID });
         }
+        // Server sở hữu identity sau khi verify: chữ ký đã recover ra đúng
+        // LENDER_ADDRESS, nên stamp lại để bundle luôn có field scope kể cả
+        // client cũ không gửi lenderAddress.
+        incoming.lenderAddress = LENDER_ADDRESS;
         // Server sở hữu chain trong registry — không lưu chainId do client gửi.
         incoming.chainId = CHAIN_ID;
 
@@ -544,7 +549,12 @@ export function createRequestHandler({
           let targetKey = bundleKey(marketId, incoming.nonce);
 
           {
-            const sameIdentity = marketBundles(registry.bundles, marketId)
+            // Claim sống phải được phát hiện KỂ CẢ record legacy thiếu
+            // lenderAddress: nó có thể là claim của chính lender hiện tại, và
+            // bỏ qua sẽ cho phép ghi đè/orphan một tx đang bay (fail open).
+            const allSameIdentity = marketBundles(registry, marketId, LENDER_ADDRESS, { includeAmbiguous: true })
+              .filter(({ bundle }) => Number(bundle?.nonce) === Number(incoming.nonce));
+            const sameIdentity = marketBundles(registry, marketId, LENDER_ADDRESS)
               .filter(({ bundle }) => Number(bundle?.nonce) === Number(incoming.nonce));
 
             // Claim sống phải được xử lý TRƯỚC khi chọn key để ghi: nếu bản sao
@@ -555,7 +565,7 @@ export function createRequestHandler({
             // cho cùng một market, đúng triệu chứng mà F1 sinh ra để xoá (audit D4).
             // Ký lại một nonce đang được broadcast là mơ hồ ⇒ 409 rõ nghĩa, không
             // ghi gì (lifecycle guard cũng sẽ chặn — nay chặn sớm và có thông báo).
-            const liveClaim = sameIdentity.find(({ bundle }) => bundle?.status === "broadcasting");
+            const liveClaim = allSameIdentity.find(({ bundle }) => bundle?.status === "broadcasting");
             if (liveClaim) {
               throw Object.assign(
                 new Error(
@@ -567,8 +577,10 @@ export function createRequestHandler({
 
             // Rung đã chết: nonce bị tiêu thụ vĩnh viễn ⇒ chữ ký mới ở nonce đó không thể mine.
             // Trả 409 rõ nghĩa thay vì hồi sinh record thành `pending` và thêm tier vào bundle nonce
-            // cũ; registry không bị chạm (throw TRƯỚC mọi mutation).
-            const deadRung = sameIdentity.find(({ bundle }) => NON_MERGEABLE_STATUSES.has(bundle?.status));
+            // cũ; registry không bị chạm (throw TRƯỚC mọi mutation). Dùng allSameIdentity:
+            // record legacy thiếu lenderAddress vẫn có thể là rung CHẾT của chính lender
+            // hiện tại; bỏ qua nó sẽ hồi sinh nonce đã tiêu thụ (D16/R1).
+            const deadRung = allSameIdentity.find(({ bundle }) => NON_MERGEABLE_STATUSES.has(bundle?.status));
             if (deadRung) {
               throw Object.assign(
                 new Error(
@@ -579,6 +591,20 @@ export function createRequestHandler({
                     // mới" ở đây là chỉ sai đường (audit 2026-09-26).
                     ? `nonce ${incoming.nonce} đang bị một rung cùng nonce chặn (bundle ${deadRung.key.slice(0, 22)}… ở trạng thái invalid) — nonce CHƯA bị tiêu thụ: xoá rung đó (nút 🗑 ở rung nonce ${incoming.nonce}, mục “Bundle trên server”) rồi lưu lại, chữ ký vẫn dùng được`
                     : `nonce ${incoming.nonce} đã hết hạn (bundle ${deadRung.key.slice(0, 22)}… ở trạng thái ${deadRung.bundle.status}) — lấy nonce mới rồi ký lại`
+                ),
+                { code: NONCE_NOT_CLAIMABLE }
+              );
+            }
+
+            // Chỉ có record legacy không rõ lender (không có bundle nào thuộc
+            // lender hiện tại ở identity này): không thể merge an toàn — có thể
+            // là bundle của lender cũ, merge vào sẽ trộn chữ ký hai tài khoản.
+            // Ghi một rung mới cùng identity cũng tạo ladder trùng. Fail closed;
+            // người dùng ký ở nonce khác (hoặc operator dọn record legacy).
+            if (sameIdentity.length === 0 && allSameIdentity.length > 0) {
+              throw Object.assign(
+                new Error(
+                  `nonce ${incoming.nonce} đang có bundle legacy không có lenderAddress (${allSameIdentity[0].key.slice(0, 22)}…) — không thể merge an toàn; xoá rung đó trong mục “Bundle trên server” rồi lưu lại, hoặc ký ở nonce khác`
                 ),
                 { code: NONCE_NOT_CLAIMABLE }
               );
@@ -595,6 +621,14 @@ export function createRequestHandler({
               );
             }
             if (target) targetKey = target.key;
+            // Key canonical vẫn có thể đang bị record của lender KHÁC chiếm
+            // (broadcasting/terminal) sau khi đổi .env. Không ghi đè record đó:
+            // chọn key có namespace lender cho bundle hiện tại để identity của
+            // lender cũ vẫn nguyên vẹn và không chặn POST của lender mới.
+            if (!target && registry.bundles[targetKey]
+              && !bundleBelongsToLender(registry.bundles[targetKey], LENDER_ADDRESS, registry, { includeAmbiguous: true })) {
+              targetKey = `${normalizeLenderAddress(LENDER_ADDRESS)}:${marketId}@${incoming.nonce}`;
+            }
             try {
               const old = target?.bundle;
               if (old && old.withdrawals && old.withdrawals.length > 0 && !HISTORY_STATUSES.includes(old.status)) {
@@ -652,7 +686,7 @@ export function createRequestHandler({
               `${merged.withdrawals.length} tiers, nonce=${incoming.nonce}`
           );
           outcome = { ok: true, tiers: merged.withdrawals.length, action, key };
-        }, { origin: "user" });
+        }, { origin: "user", lenderAddress: LENDER_ADDRESS });
         // Response only after the mutation committed (guard passed).
         sendJson(res, 200, outcome);
       } catch (err) {

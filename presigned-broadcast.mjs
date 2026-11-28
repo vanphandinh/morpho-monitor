@@ -1,6 +1,6 @@
 import { keccak256 } from "viem";
-import { parseBundleKey, marketBundles, consumedWatermark, readRegistry, TERMINAL_STATUSES } from "./presigned-store.mjs";
-import { isConfigVerifyError } from "./presign-verify.mjs";
+import { parseBundleKey, marketBundles, consumedWatermark, bundleBelongsToLender, bundleLenderAddress, normalizeLenderAddress, readRegistry, TERMINAL_STATUSES } from "./presigned-store.mjs";
+import { isConfigVerifyError, recoverSignedTxSender } from "./presign-verify.mjs";
 import { queueBundleAlert } from "./presigned-alert-queue.mjs";
 
 /**
@@ -80,10 +80,17 @@ export const SUPERSEDED_REASON = "nonce consumed by another transaction — this
  * Pending với nonce hỏng (không parse được số) vẫn tính là CÓ VIỆC: fail
  * closed — trạng thái lạ không được phép kích hoạt chế độ bỏ qua.
  */
-export function registryHasWork(registry) {
+export function registryHasWork(registry, lenderAddress = "") {
   for (const bundle of Object.values(registry?.bundles ?? {})) {
     const status = bundle?.status;
-    if (status === "broadcasting" || status === "pending") return true;
+    if (status !== "broadcasting" && status !== "pending") continue;
+    // An ambiguous (no lenderAddress) PENDING record in a mixed file is likely
+    // another lender's and must not force a nonce read every cycle. An
+    // ambiguous BROADCASTING claim can never be ignored: it may be ours and
+    // needs reconciliation.
+    const includeAmbiguous = status === "broadcasting";
+    if (!bundleBelongsToLender(bundle, lenderAddress, registry, { includeAmbiguous })) continue;
+    return true;
   }
   return false;
 }
@@ -120,10 +127,11 @@ function isMinedReceipt(receipt) {
  * other bundle signed for it is dead. Terminal records are already history, and a
  * missing/invalid nonce expires nobody (fail closed).
  */
-function expireSameNonceSiblings(registry, claimId, claimNonce, now = () => Date.now()) {
+function expireSameNonceSiblings(registry, claimId, claimNonce, lenderAddress = "", now = () => Date.now()) {
   if (!Number.isFinite(claimNonce)) return;
   for (const [id, other] of Object.entries(registry.bundles)) {
     if (id === claimId) continue;
+    if (!bundleBelongsToLender(other, lenderAddress, registry)) continue;
     if (Number(other.nonce) !== claimNonce) continue;
     if (TERMINAL_STATUSES.has(other.status) || other.status === "expired") continue;
     const previousStatus = other.status;
@@ -219,8 +227,8 @@ async function releaseSuperseded({ filePath, claim, claimNonce, txHash, updateRe
     bundle.terminalAt = new Date(now()).toISOString();
     queueBundleAlert(bundle, { kind: "superseded", id: claim.id, detail: evidence }, now);
     delete bundle.rawTx; // never rebroadcast these bytes again
-    expireSameNonceSiblings(registry, claim.id, claimNonce, now);
-  });
+    expireSameNonceSiblings(registry, claim.id, claimNonce, lenderAddress, now);
+  }, { lenderAddress });
   logger?.warn?.(`[presign] claim ${claim.id} released as ${SUPERSEDED_STATUS} (nonce ${claimNonce}): ${evidence} — the next rung may now be claimed; verify on-chain before deleting`);
   return { ...claim, superseded: true, diagnostic: evidence };
 }
@@ -246,7 +254,7 @@ async function releaseSuperseded({ filePath, claim, claimNonce, txHash, updateRe
  *   phần còn lại của module để test/monitor truyền cùng một bản
  * @returns {Promise<{ purged: number, keys: string[] }>}
  */
-export async function purgeExpiredRungs({ filePath, updateRegistry, now = () => Date.now(), retentionMs = DEFAULT_EXPIRED_RETENTION_MS, logger = console } = {}) {
+export async function purgeExpiredRungs({ filePath, updateRegistry, lenderAddress = "", now = () => Date.now(), retentionMs = DEFAULT_EXPIRED_RETENTION_MS, logger = console } = {}) {
   let registry;
   try {
     registry = readRegistry(filePath);
@@ -257,6 +265,7 @@ export async function purgeExpiredRungs({ filePath, updateRegistry, now = () => 
   const victims = [];
   for (const [key, bundle] of Object.entries(registry.bundles ?? {})) {
     if (bundle?.status !== "expired") continue;
+    if (lenderAddress && !bundleBelongsToLender(bundle, lenderAddress, registry)) continue;
     if (bundle.lifecycleAlerts?.some((alert) => alert.state !== "sent")) continue;
     const nonce = Number(bundle.nonce);
     if (!Number.isFinite(nonce)) continue; // nonce lạ ⇒ để người vận hành đối soát tay
@@ -275,14 +284,30 @@ export async function purgeExpiredRungs({ filePath, updateRegistry, now = () => 
         // Trạng thái đổi giữa hai lần đọc (chu kỳ/tiến trình khác vừa claim hoặc xoá) ⇒ bỏ qua,
         // không xoá mù.
         if (!bundle || bundle.status !== "expired") continue;
+        if (lenderAddress && !bundleBelongsToLender(bundle, lenderAddress, reg)) continue;
         if (bundle.lifecycleAlerts?.some((alert) => alert.state !== "sent")) continue;
-        delete reg.bundles[key];
         // Nâng mốc TRƯỚC khi record biến mất khỏi file — nếu không, nonce này "sống lại".
-        reg.consumedNonce = Math.max(Number(reg.consumedNonce) || -1, nonce, consumedWatermark(reg));
+        const lender = normalizeLenderAddress(bundle.lenderAddress)
+          || normalizeLenderAddress(reg.lenderAddress)
+          || normalizeLenderAddress(lenderAddress);
+        if (lender) {
+          reg.consumedNonceByLender ??= {};
+          reg.consumedNonceByLender[lender] = Math.max(
+            Number(reg.consumedNonceByLender[lender]) || -1,
+            nonce,
+          );
+        }
+        const existingFloor = Number(reg.consumedNonce);
+        reg.consumedNonce = Math.max(
+          Number.isFinite(existingFloor) ? existingFloor : -1,
+          nonce,
+          consumedWatermark(reg),
+        );
+        delete reg.bundles[key];
         purged.push(key);
       }
       return purged;
-    });
+    }, { lenderAddress });
   } catch (err) {
     // Purge là dọn dẹp BEST-EFFORT: lock bị process khác giữ (LOCK_STALE), registry hỏng giữa hai
     // lần đọc… chỉ được TRÌ HOÃN việc dọn sang chu kỳ sau. Trước fix lỗi từ đây xuyên thẳng ra
@@ -302,7 +327,7 @@ export async function purgeExpiredRungs({ filePath, updateRegistry, now = () => 
 export async function broadcastEligible({ client, lenderAddress, filePath, snapshots, updateRegistry, verifyBundle, isEligible, now = () => Date.now(), logger = console, expiredRetentionMs = DEFAULT_EXPIRED_RETENTION_MS }) {
   // Dọn record `expired` TRƯỚC nhánh idle (chẩn đoán 2026-09-26): registry chỉ còn record expired
   // bị coi là idle nên trước fix không chu kỳ nào chạm tới chúng. Purge không RPC.
-  const purge = await purgeExpiredRungs({ filePath, updateRegistry, now, retentionMs: expiredRetentionMs, logger });
+  const purge = await purgeExpiredRungs({ filePath, updateRegistry, lenderAddress, now, retentionMs: expiredRetentionMs, logger });
 
   // ---- Phase 0: pure idle check — no RPC, no lock (round-4 quota audit) ----
   // broadcastEligible chạy MỖI chu kỳ monitor (30s). Registry trống hoặc chỉ
@@ -314,7 +339,7 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
   // nhất, bundle mới chỉ được claim ở chu kỳ kế tiếp như trước đây.
   let idle = false;
   try {
-    idle = !registryHasWork(readRegistry(filePath));
+    idle = !registryHasWork(readRegistry(filePath), lenderAddress);
   } catch {
     idle = false; // không đọc được registry ⇒ không được coi là idle
   }
@@ -337,14 +362,34 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
   const claim = await updateRegistry(filePath, async (registry) => {
     const entries = Object.entries(registry.bundles);
 
+    // Legacy active claims often predate `bundle.lenderAddress`. Recover the
+    // signer from the exact persisted bytes so we can tell whether the claim is
+    // ours: a foreign claim must become inert instead of blocking the ladder
+    // forever, while our own claim still goes through receipt reconciliation.
+    for (const [id, bundle] of entries) {
+      if (!isActiveClaim(bundle) || bundleLenderAddress(bundle)) continue;
+      const rawTx = bundle.rawTx;
+      if (typeof rawTx !== "string") continue;
+      if (bundle.txHash && keccak256(rawTx) !== bundle.txHash) continue;
+      const signer = await recoverSignedTxSender(rawTx);
+      if (!signer) continue;
+      bundle.signerAddress = signer;
+      if (signer === normalizeLenderAddress(lenderAddress)) {
+        bundle.lenderAddress = signer;
+      } else {
+        logger?.warn?.(`[presign] legacy claim ${id} recovered signer ${signer.slice(0, 10)}… is not the current lender ${String(lenderAddress).slice(0, 10)}… — keeping it inert`);
+      }
+    }
+
     // A terminal record consumed its nonce forever (submitted OR failed) —
     // even after its rawTx was deleted. Every pending bundle at or below the
     // highest terminal nonce is therefore dead, never claimable. Mốc đọc từ
     // registry (field đơn điệu + record terminal), nên user dọn record history
     // KHÔNG làm mất nó (audit A.2) — trước đây mốc được tính lại từ record và
     // có thể biến mất cùng record.
-    const consumedNonce = consumedWatermark(registry);
+    const consumedNonce = consumedWatermark(registry, lenderAddress);
     for (const [id, bundle] of entries) {
+      if (!bundleBelongsToLender(bundle, lenderAddress, registry)) continue;
       if (bundle.status !== "pending") continue;
       const value = Number(bundle.nonce);
       if (value < Number(nonce) || value <= consumedNonce) {
@@ -357,7 +402,13 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
 
     // Only unmined claims reserve the nonce: a pending-nonce advance is NOT
     // receipt evidence for a lower-nonce claim. Terminal records are inert.
+    // Claims of another lender on the same volume are inert too — their nonce
+    // belongs to a different account and must never be reconciled here.
+    // A legacy claim with NO lenderAddress is ambiguous: if it could be
+    // claimable at the current nonce, fail closed and report it instead of
+    // rebroadcasting bytes that may belong to another account.
     const claims = entries
+      .filter(([, bundle]) => bundleBelongsToLender(bundle, lenderAddress, registry))
       .filter(([, bundle]) => isActiveClaim(bundle) && Number(bundle.nonce) <= Number(nonce))
       .sort(compareClaimAge);
     const byNonce = new Map();
@@ -375,6 +426,21 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
     // new bundle while a durable claim is still being reconciled.
     if (claims.length > 0) return reconcileBroadcasting(claims[0][0], claims[0][1]);
 
+    // No claim of the current lender, but a legacy claim without lenderAddress
+    // could still be claimable at this nonce. Never rebroadcast bytes that may
+    // belong to another account; surface it for manual reconciliation instead.
+    const ambiguousClaim = entries.find(([, bundle]) =>
+      isActiveClaim(bundle)
+      && !bundleLenderAddress(bundle)
+      && !bundleBelongsToLender(bundle, lenderAddress, registry)
+      && Number(bundle.nonce) <= Number(nonce));
+    if (ambiguousClaim) {
+      const [id, bundle] = ambiguousClaim;
+      const diagnostic = `legacy broadcasting bundle ${id} has no lenderAddress and nonce ${bundle.nonce} <= current pending nonce ${nonce}; manual reconciliation required — refusing to rebroadcast bytes that may belong to another account`;
+      logger?.warn?.(`[presign] ${diagnostic}`);
+      return { id, existing: true, stuck: true, bundle, diagnostic };
+    }
+
     // Multi-nonce ladder (v3): entries are keyed `marketId@nonce`, so a market
     // can hold several bundles at once. Only the entry at the CURRENT on-chain
     // pending nonce is ever claimable (txs mine strictly in nonce order) — a
@@ -388,7 +454,7 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
     // marketId (audit 2026-09-24 P0: lookup đó chỉ trúng key legacy v2, khiến
     // mọi bundle ký mới qua webapp kẹt pending vĩnh viễn).
     for (const [marketId, snapshot] of snapshots) {
-      const rung = marketBundles(registry.bundles, marketId)
+      const rung = marketBundles(registry, marketId, lenderAddress)
         .find(({ bundle }) => bundle?.status === "pending" && Number(bundle.nonce) === Number(nonce));
       if (!rung || !isEligible(snapshot)) continue;
       // Registry key và marketId là HAI identity khác nhau: key là opaque,
@@ -432,7 +498,9 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
 
     // Nothing to claim: say WHY. A legacy stuck claim is reported earlier;
     // this branch separates ordinary terminal history from an idle registry.
-    const terminals = entries.filter(([, bundle]) => TERMINAL_STATUSES.has(bundle.status));
+    const terminals = entries.filter(([, bundle]) =>
+      TERMINAL_STATUSES.has(bundle.status)
+      && bundleBelongsToLender(bundle, lenderAddress, registry));
     if (terminals.length > 0) {
       return {
         existing: false,
@@ -442,7 +510,7 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
       };
     }
     return null;
-  });
+  }, { lenderAddress });
 
   // Gắn `problems` vào MỌI kết quả (kể cả khi không claim được gì) — nếu bỏ sót,
   // một chu kỳ chỉ toàn bundle hỏng sẽ trả `null` và monitor không báo gì.
@@ -532,8 +600,8 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
       delete bundle.rawTx; // raw bytes are no longer needed once terminal
       logger?.log?.(`[presign] broadcast ${bundle.status} market=${claim.marketId ?? claim.bundle?.marketId ?? claim.id} txHash=${txHash} tier=${claim.bundle.broadcastingTier} nonce=${Number.isFinite(claimNonce) ? claimNonce : nonce}`);
       // A mined receipt consumes THE CLAIM'S nonce: expire same-nonce siblings.
-      expireSameNonceSiblings(registry, claim.id, claimNonce, now);
-    });
+      expireSameNonceSiblings(registry, claim.id, claimNonce, lenderAddress, now);
+    }, { lenderAddress });
   } catch (err) {
     // RPC ambiguity deliberately retains the durable broadcasting claim.
     logger?.error?.(`[presign] broadcast error (claim retained): ${err?.message || err}`);

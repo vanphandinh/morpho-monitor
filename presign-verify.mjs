@@ -67,6 +67,19 @@ export function isConfigVerifyError(code) {
   return CONFIG_ERROR_CODES.has(code);
 }
 
+/**
+ * Recover the EOA that signed a serialized transaction. Returns "" when the
+ * bytes are not a valid serialized tx — callers must treat that as "unknown",
+ * never as proof of ownership.
+ */
+export async function recoverSignedTxSender(serializedTransaction) {
+  try {
+    return (await recoverTransactionAddress({ serializedTransaction })).toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 /** Compute Morpho Blue market Id from MarketParams (abi.encode + keccak256). */
 export function computeMarketId(marketParams) {
   const p = marketParams;

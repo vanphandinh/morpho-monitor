@@ -21,7 +21,14 @@ export const REGISTRY_VERSION = 3;
 export const TERMINAL_STATUSES = new Set(["submitted", "failed", "superseded"]);
 
 export function emptyRegistry() {
-  return { version: REGISTRY_VERSION, bundles: {}, consumedNonce: -1, orphanedLifecycleAlerts: {} };
+  return {
+    version: REGISTRY_VERSION,
+    bundles: {},
+    lenderAddress: "",
+    consumedNonce: -1,
+    consumedNonceByLender: {},
+    orphanedLifecycleAlerts: {},
+  };
 }
 
 /** Composite registry key: `marketId@nonce` (marketId lowercase). */
@@ -36,6 +43,85 @@ export function parseBundleKey(key) {
   return { marketId: String(key).slice(0, idx), nonce: Number(String(key).slice(idx + 1)) };
 }
 
+/** Canonical lender identity used by every registry comparison. */
+export function normalizeLenderAddress(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+/** The lender that signed a bundle, when the on-disk record carries one. */
+export function bundleLenderAddress(bundle) {
+  return normalizeLenderAddress(bundle?.lenderAddress)
+    || normalizeLenderAddress(bundle?.signerAddress);
+}
+
+/**
+ * Infer which lender the legacy registry-wide `consumedNonce` belongs to.
+ *
+ * Older files have neither a registry-level lender nor a per-lender watermark.
+ * The safest attribution is the lender of the highest terminal record: that is
+ * the account whose nonce history produced the global floor. A single known
+ * lender is used for bundle attribution, but callers still require terminal
+ * evidence before trusting the legacy global floor to it. No known lender stays
+ * empty so callers keep the old (global) behavior instead of guessing.
+ */
+export function inferRegistryLender(bundles) {
+  const lenders = new Set();
+  let terminalOwner = "";
+  let terminalNonce = -1;
+  for (const bundle of Object.values(bundles ?? {})) {
+    const lender = bundleLenderAddress(bundle);
+    if (!lender) continue;
+    lenders.add(lender);
+    const nonce = Number(bundle?.nonce);
+    if (TERMINAL_STATUSES.has(bundle?.status) && Number.isFinite(nonce) && nonce > terminalNonce) {
+      terminalNonce = nonce;
+      terminalOwner = lender;
+    }
+  }
+  if (lenders.size === 1) return [...lenders][0];
+  return terminalOwner;
+}
+
+/**
+ * Does a bundle belong to the current lender?
+ *
+ * `bundle.lenderAddress` is authoritative. A legacy bundle without it is
+ * attributed to an EXPLICIT registry-level lender when one exists. If the
+ * registry is a MIXED file (some bundles declare a lender, but this one does
+ * not), the legacy record is ambiguous and is hidden from every scoped lender.
+ * Only a pure legacy file (no bundle declares a lender) keeps the pre-scope
+ * behavior of assuming the current lender.
+ *
+ * `scope` is a registry object (or a plain bundles map); `includeAmbiguous`
+ * lets safety-critical callers treat a missing-lender record as potentially
+ * ours (active-claim checks) while normal reads keep it hidden.
+ */
+export function bundleBelongsToLender(bundle, lenderAddress, scope = null, { includeAmbiguous = false } = {}) {
+  const expected = normalizeLenderAddress(lenderAddress);
+  if (!expected) return true;
+
+  const actual = bundleLenderAddress(bundle);
+  if (actual) return actual === expected;
+
+  const explicit = normalizeLenderAddress(scope?.lenderAddress);
+  if (explicit) return explicit === expected;
+  if (includeAmbiguous) return true;
+  const scopeBundles = scope?.bundles ?? scope ?? {};
+  const hasBundleEvidence = Boolean(scope?.hasBundleEvidence)
+    || Object.values(scopeBundles).some((item) => bundleLenderAddress(item));
+  if (hasBundleEvidence) return false;
+  return true;
+}
+
+/** Snapshot the lender evidence used by bundleBelongsToLender/marketBundles. */
+export function lenderScope(registryOrBundles) {
+  const bundles = registryOrBundles?.bundles ?? registryOrBundles ?? {};
+  return {
+    lenderAddress: normalizeLenderAddress(registryOrBundles?.lenderAddress),
+    hasBundleEvidence: Object.values(bundles).some((bundle) => bundleLenderAddress(bundle)),
+  };
+}
+
 /** Nonce terminal cao nhất còn thấy trong record — có thể MẤT khi user xoá record. */
 function maxTerminalNonce(bundles) {
   let max = -1;
@@ -45,6 +131,55 @@ function maxTerminalNonce(bundles) {
     if (Number.isFinite(value) && value > max) max = value;
   }
   return max;
+}
+
+/**
+ * Per-lender nonce floor. Each account has its own nonce sequence, so a
+ * terminal nonce from lender A must never expire lender B's lower nonce.
+ * Legacy global `consumedNonce` is attributed to `registry.lenderAddress`
+ * (inferred from terminal records when the file predates this field).
+ */
+export function consumedWatermarksByLender(registry) {
+  const bundles = registry?.bundles ?? {};
+  const explicitLender = normalizeLenderAddress(registry?.lenderAddress);
+  const registryLender = explicitLender || inferRegistryLender(bundles);
+  const result = {};
+
+  const stored = registry?.consumedNonceByLender;
+  if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+    for (const [lender, value] of Object.entries(stored)) {
+      const key = normalizeLenderAddress(lender);
+      const nonce = Number(value);
+      if (!key || !Number.isFinite(nonce)) continue;
+      result[key] = Math.max(result[key] ?? -1, nonce);
+    }
+  }
+
+  for (const bundle of Object.values(bundles)) {
+    if (!TERMINAL_STATUSES.has(bundle?.status)) continue;
+    const nonce = Number(bundle?.nonce);
+    if (!Number.isFinite(nonce)) continue;
+    // Missing lenderAddress is only safe to attribute to an EXPLICIT registry
+    // owner. A lender inferred from some other bundle cannot claim an
+    // unattributed terminal record (that is how the old global floor poisoned
+    // the new lender).
+    const lender = bundleLenderAddress(bundle) || explicitLender;
+    if (!lender) continue;
+    result[lender] = Math.max(result[lender] ?? -1, nonce);
+  }
+
+  // One-time migration: the old single field belongs to the lender inferred
+  // from the records, never to every lender that later shares the volume. It is
+  // only attributable when that lender's OWN known floor already reaches it:
+  // a global floor can be raised by a DIFFERENT lender later (rotation away and
+  // back), and copying that higher value back onto the first lender would
+  // re-create the exact reported bug (valid low nonce expires).
+  const legacy = Number(registry?.consumedNonce);
+  if (registryLender && Number.isFinite(legacy) && legacy >= 0
+    && legacy <= (result[registryLender] ?? -1)) {
+    result[registryLender] = Math.max(result[registryLender] ?? -1, legacy);
+  }
+  return result;
 }
 
 /**
@@ -62,10 +197,38 @@ function maxTerminalNonce(bundles) {
  * Xoá record là mất mốc ⇒ một rung `pending` ở nonce đã tiêu thụ có thể được
  * claim lại, gửi lại chữ ký đã chết, rồi fail `nonce too low` và thành claim
  * kẹt ~180s — đúng lớp triệu chứng R1.
+ *
+ * `lenderAddress` is optional. With it, only that account's history counts;
+ * without it the legacy global floor is returned (unchanged behavior for old
+ * callers/tests). Nonce is per-account: sharing one global floor across lenders
+ * on the same volume expired every new lender whose nonce was lower.
  */
-export function consumedWatermark(registry) {
+export function consumedWatermark(registry, lenderAddress = "") {
+  const bundles = registry?.bundles;
   const field = Number(registry?.consumedNonce);
-  return Math.max(Number.isFinite(field) ? field : -1, maxTerminalNonce(registry?.bundles));
+  const legacy = Math.max(Number.isFinite(field) ? field : -1, maxTerminalNonce(bundles));
+
+  const expected = normalizeLenderAddress(lenderAddress);
+  if (!expected) return legacy;
+
+  const explicitLender = normalizeLenderAddress(registry?.lenderAddress);
+  const storedByLender = registry?.consumedNonceByLender;
+  const hasStoredLenderMap = Boolean(storedByLender
+    && typeof storedByLender === "object"
+    && !Array.isArray(storedByLender)
+    && Object.keys(storedByLender).length > 0);
+  const hasLenderEvidence = hasStoredLenderMap
+    || Object.values(bundles ?? {}).some((bundle) => bundleLenderAddress(bundle));
+  // Pure legacy file: no bundle carries a lender, so the old global floor is
+  // all the evidence there is. Once any bundle declares a lender, an
+  // unattributable global floor is ignored for scoped lookups instead of being
+  // assigned to that lender by guess.
+  if (!explicitLender && !hasLenderEvidence) return legacy;
+
+  // Pass the ORIGINAL attribution: an empty field still means "inferred", and
+  // consumedWatermarksByLender only trusts the legacy floor when that inferred
+  // owner's records can actually account for it.
+  return consumedWatermarksByLender({ ...registry, lenderAddress: explicitLender })[expected] ?? -1;
 }
 
 /**
@@ -87,11 +250,32 @@ function migrateRegistry(parsed) {
     // `consumedNonce` là additive: KHÔNG bump version (một process bản cũ đang
     // chạy phải đọc được file này trong lúc rolling deploy). Thiếu field ⇒ suy
     // ra từ record terminal, và lần write kế tiếp sẽ ghi lại mốc đã chuẩn hoá.
+    // `lenderAddress` / `consumedNonceByLender` are additive too: they scope the
+    // watermark to the account whose nonce sequence produced it.
     const orphanedLifecycleAlerts = parsed.orphanedLifecycleAlerts &&
       typeof parsed.orphanedLifecycleAlerts === "object" && !Array.isArray(parsed.orphanedLifecycleAlerts)
       ? parsed.orphanedLifecycleAlerts : {};
     const registry = { version: REGISTRY_VERSION, bundles, orphanedLifecycleAlerts };
+    const explicitLender = normalizeLenderAddress(parsed.lenderAddress);
+    const hasUnattributedBundle = Object.values(bundles).some((bundle) => !bundleLenderAddress(bundle));
+    const candidateLender = explicitLender || inferRegistryLender(bundles);
+    const consumedNonceByLender = consumedWatermarksByLender({
+      consumedNonce: parsed.consumedNonce,
+      consumedNonceByLender: parsed.consumedNonceByLender,
+      bundles,
+      // Only an EXPLICIT owner may claim a terminal record that has no
+      // lenderAddress. The candidate is inferred from other bundles; passing it
+      // here would re-attribute an old unattributed terminal to the new lender.
+      lenderAddress: explicitLender,
+    });
+    const legacyField = Number(parsed.consumedNonce);
+    const legacyAttributable = !Number.isFinite(legacyField)
+      || legacyField < 0
+      || legacyField <= (consumedNonceByLender[candidateLender] ?? -1);
+    registry.lenderAddress = explicitLender
+      || (!hasUnattributedBundle && legacyAttributable ? candidateLender : "");
     registry.consumedNonce = consumedWatermark({ consumedNonce: parsed.consumedNonce, bundles });
+    registry.consumedNonceByLender = consumedNonceByLender;
     return registry;
   }
   throw new Error("Presigned registry must use version 3 (or legacy version 2) with a bundles object");
@@ -220,6 +404,20 @@ function preserveRemovedAlerts(registry, pending) {
   }
 }
 
+/** Monotonic merge: a per-lender floor never moves backwards. */
+function mergeConsumedByLender(...maps) {
+  const result = {};
+  for (const map of maps) {
+    for (const [lender, value] of Object.entries(map ?? {})) {
+      const key = normalizeLenderAddress(lender);
+      const nonce = Number(value);
+      if (!key || !Number.isFinite(nonce)) continue;
+      result[key] = Math.max(result[key] ?? -1, nonce);
+    }
+  }
+  return result;
+}
+
 /**
  * Serialize all mutations across webapp and monitor processes.
  *
@@ -231,6 +429,7 @@ function preserveRemovedAlerts(registry, pending) {
  */
 export async function updateRegistry(filePath, mutate, opts = {}) {
   const origin = opts.origin === "user" ? "user" : "monitor";
+  const configuredLender = normalizeLenderAddress(opts.lenderAddress);
   // Thư mục chứa registry phải tồn tại TRƯỚC khi lấy lock: `withFileLock` dùng
   // openSync(lockPath, "wx") nên thư mục cha thiếu ⇒ ENOENT ngay ở request đầu
   // tiên trên host chưa có `data/` (Docker che bằng named volume + `RUN mkdir`,
@@ -242,6 +441,27 @@ export async function updateRegistry(filePath, mutate, opts = {}) {
     // A.2 — sàn bất biến, lấy TRƯỚC khi mutate: mọi nonce ≤ sàn đã tiêu thụ và
     // không mutation nào (kể cả xoá record của user) được phép hạ nó xuống.
     const consumedFloor = consumedWatermark(registry);
+    const perLenderFloors = consumedWatermarksByLender(registry);
+    const hadLender = Boolean(normalizeLenderAddress(registry.lenderAddress));
+    const existingBundleLender = inferRegistryLender(registry.bundles);
+    // A fresh/legacy file with no nonce history can safely claim its owner now;
+    // a file with an unattributed global floor must keep that ambiguity so the
+    // old lender's nonce never becomes the new lender's floor.
+    const finalize = () => {
+      const hasUnattributedBundle = Object.values(registry.bundles)
+        .some((bundle) => !bundleLenderAddress(bundle));
+      if (configuredLender && !hadLender && consumedFloor < 0 && !hasUnattributedBundle
+        && (!existingBundleLender || existingBundleLender === configuredLender)) {
+        registry.lenderAddress = configuredLender;
+      }
+      // Tự TIẾN khi mutation đánh dấu terminal, tự CHẶN LÙI khi xoá record:
+      // `consumedFloor` lấy từ trạng thái trước khi mutate.
+      registry.consumedNonce = Math.max(consumedFloor, consumedWatermark(registry));
+      registry.consumedNonceByLender = mergeConsumedByLender(
+        perLenderFloors,
+        consumedWatermarksByLender(registry),
+      );
+    };
     if (origin === "user") {
       const before = activeClaimSignature(registry);
       const pendingAlerts = snapshotPendingAlerts(registry);
@@ -253,10 +473,7 @@ export async function updateRegistry(filePath, mutate, opts = {}) {
           throw err;
         }
         preserveRemovedAlerts(registry, pendingAlerts);
-        // Tự TIẾN khi mutation đánh dấu terminal, tự CHẶN LÙI khi xoá record:
-        // một dòng này đủ cho cả hai, vì `consumedFloor` lấy từ trạng thái trước
-        // khi mutate.
-        registry.consumedNonce = Math.max(consumedFloor, consumedWatermark(registry));
+        finalize();
         writeRegistry(filePath, registry);
         return result;
       } catch (err) {
@@ -271,7 +488,7 @@ export async function updateRegistry(filePath, mutate, opts = {}) {
       }
     }
     const result = await mutate(registry);
-    registry.consumedNonce = Math.max(consumedFloor, consumedWatermark(registry));
+    finalize();
     writeRegistry(filePath, registry);
     return result;
   });
@@ -283,6 +500,11 @@ export function registrySummary(bundle) {
     exists: true,
     status: bundle.status || "pending",
     nonce: bundle.nonce,
+    lenderAddress: bundle.lenderAddress ?? bundle.signerAddress ?? null,
+    // Record trước khi có field lenderAddress: vẫn hiển thị để user xoá được,
+    // nhưng không được merge mù (POST trả 409). signerAddress (nếu đã recover
+    // được từ rawTx) làm record hết ambiguous.
+    ambiguousLender: !bundleLenderAddress(bundle),
     createdAt: bundle.createdAt,
     // Terminal retention/display timestamp (null while not terminal).
     terminalAt: bundle.terminalAt ?? null,
@@ -300,9 +522,10 @@ export function registrySummary(bundle) {
   };
 }
 
-/** Every bundle of one market, ascending nonce. Identity comes from bundle VALUES (marketId field, nonce); the key is opaque. */
-export function marketBundles(registryOrBundles, marketId) {
+/** Every bundle of one market for one lender, ascending nonce. Identity comes from bundle VALUES (marketId field, nonce); the key is opaque. */
+export function marketBundles(registryOrBundles, marketId, lenderAddress = "", { includeAmbiguous = false } = {}) {
   const bundles = registryOrBundles?.bundles ?? registryOrBundles ?? {};
+  const scope = lenderScope(registryOrBundles);
   const id = String(marketId).toLowerCase();
   return Object.entries(bundles)
     .map(([key, bundle]) => ({
@@ -313,18 +536,22 @@ export function marketBundles(registryOrBundles, marketId) {
       marketId: String(bundle?.marketId ?? parseBundleKey(key).marketId).toLowerCase(),
     }))
     .filter((entry) => entry.marketId === id)
+    .filter((entry) => bundleBelongsToLender(entry.bundle, lenderAddress, scope, { includeAmbiguous }))
     .sort((a, b) => Number(a.bundle?.nonce) - Number(b.bundle?.nonce));
 }
 
 /**
  * Group bundles by nonce ascending. Each round: { nonce, entries: [{ key,
  * marketId, bundle }] } — the webapp overview renders one row per round and
- * the broadcaster resolves same-nonce races by trigger order.
+ * the broadcaster resolves same-nonce races by trigger order. When
+ * `lenderAddress` is given, bundles belonging to other lenders are hidden.
  */
-export function nonceRounds(registryOrBundles) {
+export function nonceRounds(registryOrBundles, lenderAddress = "", { includeAmbiguous = false } = {}) {
   const bundles = registryOrBundles?.bundles ?? registryOrBundles ?? {};
+  const scope = lenderScope(registryOrBundles);
   const rounds = new Map();
   for (const [key, bundle] of Object.entries(bundles)) {
+    if (!bundleBelongsToLender(bundle, lenderAddress, scope, { includeAmbiguous })) continue;
     const marketId = String(bundle?.marketId ?? parseBundleKey(key).marketId).toLowerCase();
     const n = Number(bundle?.nonce);
     if (!Number.isFinite(n)) continue;
