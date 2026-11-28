@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequestHandler, statusForError } from "../webapp-handler.mjs";
-import { MAX_BODY_BYTES } from "../shared.mjs";
+import { MAX_BODY_BYTES, LENDER_ADDRESS } from "../shared.mjs";
 import { MARKET_INPUT_INVALID, MARKET_NOT_CONFIGURED } from "../market-config.mjs";
 import { ACTIVE_CLAIM_CONFLICT } from "../presigned-store.mjs";
 import { LOCK_STALE } from "../file-lock.mjs";
@@ -19,6 +19,10 @@ import { stringToHex, keccak256 } from "viem";
 const MARKET_A = "0x" + "a".repeat(64);
 const MARKET_B = "0x" + "b".repeat(64);
 const markets = [{ id: MARKET_A }, { id: MARKET_B }];
+// Khác LENDER_ADDRESS để mô phỏng bundle còn lại trong volume sau khi đổi lender.
+const OTHER_LENDER = LENDER_ADDRESS.toLowerCase() === "0x" + "f".repeat(40)
+  ? "0x" + "e".repeat(40)
+  : "0x" + "f".repeat(40);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "presign-api-"));
 const registryPath = path.join(dir, "presigned.json");
@@ -110,6 +114,34 @@ describe("presign API (production handler over real HTTP)", () => {
     const resp = await api("GET", `/api/presign?market=${MARKET_A}`);
     expect(resp.status).toBe(200);
     expect(resp.json.terminalAt).toBe("2026-09-23T00:00:00.000Z");
+  });
+
+  it("bundle của lender cũ bị ẩn khỏi ladder/overview và không bị DELETE của lender mới xoá", async () => {
+    const key = `${MARKET_A}@7`;
+    seedRegistry({
+      [key]: {
+        marketId: MARKET_A,
+        lenderAddress: OTHER_LENDER,
+        nonce: 7,
+        status: "pending",
+        withdrawals: [{ label: "old", amountWei: "10", signedTx: "0x01" }],
+      },
+    });
+
+    const presign = await api("GET", `/api/presign?market=${MARKET_A}`);
+    expect(presign.status).toBe(200);
+    expect(presign.json.ladder).toEqual([]);
+    expect(presign.json.exists).toBe(false);
+
+    const overview = await api("GET", "/api/overview");
+    expect(overview.status).toBe(200);
+    expect(overview.json.markets.find((market) => market.id === MARKET_A).ladder).toEqual([]);
+    expect(overview.json.rounds).toEqual([]);
+
+    const deleted = await api("DELETE", `/api/presign?market=${MARKET_A}`);
+    expect(deleted.status).toBe(200);
+    expect(deleted.json.deleted).toBe(0);
+    expect(JSON.parse(fs.readFileSync(registryPath, "utf8")).bundles[key].status).toBe("pending");
   });
 
   it("DELETE of a tier from a broadcasting bundle is rejected with 409", async () => {

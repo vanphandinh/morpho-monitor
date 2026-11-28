@@ -70,7 +70,8 @@ cp config/markets.example.json config/markets.json
 #      rm data/markets.auto.json.lock && docker compose restart (chỉ khi chắc
 #      không còn writer).
 #    - Đổi LENDER_ADDRESS: xóa data/markets.auto.json trước khi restart để
-#      tránh AUTO_LENDER_MISMATCH.
+#      tránh AUTO_LENDER_MISMATCH. presigned.json không cần xóa: registry tự
+#      scope nonce/bundle theo bundle.lenderAddress.
 
 # 4) Compose project riêng + port riêng
 docker compose -p morpho-base --env-file .env up -d --build
