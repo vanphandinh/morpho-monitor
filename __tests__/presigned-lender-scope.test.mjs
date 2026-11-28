@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { keccak256, stringToHex } from "viem";
 import { broadcastEligible } from "../presigned-broadcast.mjs";
 import {
   bundleKey,
@@ -212,7 +213,94 @@ describe("presigned registry — scope nonce theo lender", () => {
     expect(stored.bundles[bundleKey(MARKET_ID, 7)].status).toBe("pending");
   });
 
-  it("bundle pending của lender cũ cùng nonce không bị claim hay expire thay lender mới", async () => {
+  it("global consumedNonce do lender khác đẩy lên không poison watermark của lender explicit", async () => {
+    const filePath = tempRegistryPath();
+    seedRegistry(filePath, {
+      version: 3,
+      lenderAddress: OLD_LENDER,
+      consumedNonce: 3000,
+      bundles: {
+        [bundleKey(MARKET_ID, 10)]: terminalBundle(OLD_LENDER, 10),
+        [bundleKey(MARKET_ID, 3000)]: terminalBundle(NEW_LENDER, 3000),
+        [bundleKey(MARKET_ID, 11)]: pendingBundle(OLD_LENDER, 11),
+      },
+    });
+
+    const before = readRegistry(filePath);
+    expect(consumedWatermark(before, OLD_LENDER)).toBe(10);
+    expect(consumedWatermark(before, NEW_LENDER)).toBe(3000);
+
+    const send = vi.fn(async () => "0xaccepted");
+    const client = {
+      getTransactionCount: async () => 11,
+      sendRawTransaction: send,
+      waitForTransactionReceipt: async () => minedReceipt(),
+    };
+
+    const claim = await broadcastEligible({
+      client,
+      lenderAddress: OLD_LENDER,
+      filePath,
+      snapshots: new Map([[MARKET_ID, snapshot]]),
+      updateRegistry,
+      verifyBundle: async () => ({ ok: true }),
+      isEligible: () => true,
+      logger: silent,
+    });
+
+    expect(claim.id).toBe(bundleKey(MARKET_ID, 11));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(consumedWatermark(readRegistry(filePath), OLD_LENDER)).toBe(11);
+  });
+
+  it("legacy broadcasting thiếu lenderAddress trong file hỗn hợp không bị rebroadcast bằng lender mới", async () => {
+    const filePath = tempRegistryPath();
+    const rawTx = stringToHex("old-claim");
+    seedRegistry(filePath, {
+      version: 3,
+      consumedNonce: -1,
+      bundles: {
+        [bundleKey(MARKET_ID, 7)]: {
+          marketId: MARKET_ID,
+          nonce: 7,
+          status: "broadcasting",
+          broadcastingAt: new Date().toISOString(),
+          broadcastingTier: "old",
+          rawTx,
+          txHash: keccak256(rawTx),
+          withdrawals: [{ label: "old", amountWei: "50", signedTx: rawTx }],
+        },
+        [bundleKey(MARKET_ID, 8)]: pendingBundle(NEW_LENDER, 8),
+      },
+    });
+
+    const send = vi.fn(async () => "0xaccepted");
+    const client = {
+      getTransactionCount: async () => 8,
+      sendRawTransaction: send,
+      waitForTransactionReceipt: async () => minedReceipt(),
+    };
+
+    const result = await broadcastEligible({
+      client,
+      lenderAddress: NEW_LENDER,
+      filePath,
+      snapshots: new Map([[MARKET_ID, snapshot]]),
+      updateRegistry,
+      verifyBundle: async () => ({ ok: true }),
+      isEligible: () => true,
+      logger: silent,
+    });
+
+    expect(result.stuck).toBe(true);
+    expect(result.diagnostic).toContain("no lenderAddress");
+    expect(send).not.toHaveBeenCalled();
+    const stored = readRegistry(filePath);
+    expect(stored.bundles[bundleKey(MARKET_ID, 7)].status).toBe("broadcasting");
+    expect(stored.bundles[bundleKey(MARKET_ID, 8)].status).toBe("pending");
+  });
+
+  it("bundle pending của lender cũ ở nonce thấp hơn không bị claim hay expire thay lender mới", async () => {
     const filePath = tempRegistryPath();
     seedRegistry(filePath, {
       version: 3,

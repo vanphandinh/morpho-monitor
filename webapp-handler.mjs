@@ -24,7 +24,7 @@ import {
   MARKET_INPUT_INVALID,
   MARKET_NOT_CONFIGURED,
 } from "./market-config.mjs";
-import { readRegistry, updateRegistry, registrySummary, marketBundles, nonceRounds, bundleKey, ACTIVE_CLAIM_CONFLICT } from "./presigned-store.mjs";
+import { readRegistry, updateRegistry, registrySummary, marketBundles, nonceRounds, bundleKey, bundleBelongsToLender, normalizeLenderAddress, ACTIVE_CLAIM_CONFLICT } from "./presigned-store.mjs";
 import { verifyPresignedBundle } from "./presign-verify.mjs";
 
 // Rate limit for /api/challenge: max 10 requests per minute per IP
@@ -577,8 +577,10 @@ export function createRequestHandler({
 
             // Rung đã chết: nonce bị tiêu thụ vĩnh viễn ⇒ chữ ký mới ở nonce đó không thể mine.
             // Trả 409 rõ nghĩa thay vì hồi sinh record thành `pending` và thêm tier vào bundle nonce
-            // cũ; registry không bị chạm (throw TRƯỚC mọi mutation).
-            const deadRung = sameIdentity.find(({ bundle }) => NON_MERGEABLE_STATUSES.has(bundle?.status));
+            // cũ; registry không bị chạm (throw TRƯỚC mọi mutation). Dùng allSameIdentity:
+            // record legacy thiếu lenderAddress vẫn có thể là rung CHẾT của chính lender
+            // hiện tại; bỏ qua nó sẽ hồi sinh nonce đã tiêu thụ (D16/R1).
+            const deadRung = allSameIdentity.find(({ bundle }) => NON_MERGEABLE_STATUSES.has(bundle?.status));
             if (deadRung) {
               throw Object.assign(
                 new Error(
@@ -589,6 +591,20 @@ export function createRequestHandler({
                     // mới" ở đây là chỉ sai đường (audit 2026-09-26).
                     ? `nonce ${incoming.nonce} đang bị một rung cùng nonce chặn (bundle ${deadRung.key.slice(0, 22)}… ở trạng thái invalid) — nonce CHƯA bị tiêu thụ: xoá rung đó (nút 🗑 ở rung nonce ${incoming.nonce}, mục “Bundle trên server”) rồi lưu lại, chữ ký vẫn dùng được`
                     : `nonce ${incoming.nonce} đã hết hạn (bundle ${deadRung.key.slice(0, 22)}… ở trạng thái ${deadRung.bundle.status}) — lấy nonce mới rồi ký lại`
+                ),
+                { code: NONCE_NOT_CLAIMABLE }
+              );
+            }
+
+            // Chỉ có record legacy không rõ lender (không có bundle nào thuộc
+            // lender hiện tại ở identity này): không thể merge an toàn — có thể
+            // là bundle của lender cũ, merge vào sẽ trộn chữ ký hai tài khoản.
+            // Ghi một rung mới cùng identity cũng tạo ladder trùng. Fail closed;
+            // người dùng ký ở nonce khác (hoặc operator dọn record legacy).
+            if (sameIdentity.length === 0 && allSameIdentity.length > 0) {
+              throw Object.assign(
+                new Error(
+                  `nonce ${incoming.nonce} đang có bundle legacy không có lenderAddress (${allSameIdentity[0].key.slice(0, 22)}…) — không thể merge an toàn; hãy ký ở nonce khác`
                 ),
                 { code: NONCE_NOT_CLAIMABLE }
               );
@@ -605,6 +621,14 @@ export function createRequestHandler({
               );
             }
             if (target) targetKey = target.key;
+            // Key canonical vẫn có thể đang bị record của lender KHÁC chiếm
+            // (broadcasting/terminal) sau khi đổi .env. Không ghi đè record đó:
+            // chọn key có namespace lender cho bundle hiện tại để identity của
+            // lender cũ vẫn nguyên vẹn và không chặn POST của lender mới.
+            if (!target && registry.bundles[targetKey]
+              && !bundleBelongsToLender(registry.bundles[targetKey], LENDER_ADDRESS, registry, { includeAmbiguous: true })) {
+              targetKey = `${normalizeLenderAddress(LENDER_ADDRESS)}:${marketId}@${incoming.nonce}`;
+            }
             try {
               const old = target?.bundle;
               if (old && old.withdrawals && old.withdrawals.length > 0 && !HISTORY_STATUSES.includes(old.status)) {

@@ -156,6 +156,7 @@ Pure function tested independently. Five checks in order: threshold, 0→positiv
 4. A mined receipt (block identity required) transitions to `submitted`/`failed` and expires same-nonce siblings — the nonce is consumed.
 5. At most one reservation per nonce across the registry; two found → fail closed, no broadcast.
 6. A `broadcasting` claim becomes `superseded` only on positive evidence that another tx consumed its nonce (receipt `null` **and** `latest` nonce > claim nonce). Missing, throwing or non-finite evidence leaves the claim as `broadcasting`; the released nonce stays consumed forever (no re-claim, no re-sign of that nonce).
+7. **Nonce floors are per lender.** `consumedWatermark(registry, lender)` reads `bundle.lenderAddress` / `consumedNonceByLender`; the legacy global `consumedNonce` is only attributed to a lender when that lender's own known floor already reaches it. An orphaned global floor with no attributable terminal record is ignored for scoped lookups after a lender rotation — a deliberate exception to A.2 that prevents the old lender's higher nonce from expiring the new lender's valid low nonce. Pure legacy files (no bundle carries `lenderAddress`) keep the old global behavior.
 
 
 ### Challenge rate limiting (webapp-handler.mjs)

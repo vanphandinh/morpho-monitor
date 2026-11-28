@@ -127,6 +127,88 @@ describe("merge rung cùng nonce không phụ thuộc type nonce", () => {
   // SAU bản pending (đúng thứ tự file do bug tra-key cũ tạo ra), merged được ghi
   // vào bản pending và bản broadcasting KHÔNG bị dọn ⇒ registry còn hai rung cùng
   // identity ⇒ overview báo race giả cho cùng một market.
+  // D16 vẫn phải áp dụng cho record legacy thiếu lenderAddress: nếu bỏ qua,
+  // POST sẽ hồi sinh một nonce đã tiêu thụ thành pending.
+  it("D16: rung expired legacy thiếu lenderAddress vẫn chặn POST cùng nonce", async () => {
+    const key = `${MARKET_ID_A}@7`;
+    const seeded = {
+      version: 3,
+      bundles: {
+        [key]: { marketId: MARKET_ID_A, nonce: 7, status: "expired", withdrawals: [] },
+      },
+    };
+    const raw = JSON.stringify(seeded, null, 2);
+    fs.writeFileSync(registryPath, raw);
+
+    const incoming = await pendingBundle({
+      marketId: MARKET_ID_A, marketParams: MARKET_PARAMS_A, nonce: 7,
+      tiers: [{ amountWei: "70000000000", label: "new-70" }],
+    });
+    const resp = await postPresign(incoming);
+    expect(resp.status).toBe(409);
+    expect(resp.json.code).toBe("NONCE_NOT_CLAIMABLE");
+    expect(fs.readFileSync(registryPath, "utf8")).toBe(raw);
+  });
+
+  it("bundle legacy pending thiếu lenderAddress không bị merge mù", async () => {
+    const key = `${MARKET_ID_A}@7`;
+    const currentLender = lenderAccount().address;
+    const seeded = {
+      version: 3,
+      bundles: {
+        [key]: {
+          marketId: MARKET_ID_A, nonce: 7, status: "pending",
+          withdrawals: [{ label: "legacy", amountWei: "10", signedTx: "0x01" }],
+        },
+        // Có ít nhất một bundle mang lenderAddress ⇒ file là "mixed", record
+        // legacy ở trên trở nên mơ hồ (không thể coi mặc định là lender hiện tại).
+        [`${MARKET_ID_A}@8`]: {
+          marketId: MARKET_ID_A, lenderAddress: currentLender, nonce: 8,
+          status: "pending", withdrawals: [],
+        },
+      },
+    };
+    const raw = JSON.stringify(seeded, null, 2);
+    fs.writeFileSync(registryPath, raw);
+
+    const incoming = await pendingBundle({
+      marketId: MARKET_ID_A, marketParams: MARKET_PARAMS_A, nonce: 7,
+      tiers: [{ amountWei: "70000000000", label: "new-70" }],
+    });
+    const resp = await postPresign(incoming);
+    expect(resp.status).toBe(409);
+    expect(fs.readFileSync(registryPath, "utf8")).toBe(raw);
+  });
+
+  it("broadcasting của lender khác không chặn POST cùng market/nonce của lender hiện tại", async () => {
+    const currentLender = lenderAccount().address;
+    const otherLender = "0x" + "f".repeat(40);
+    const canonicalKey = `${MARKET_ID_A}@7`;
+    const seeded = {
+      version: 3,
+      bundles: {
+        [canonicalKey]: { ...liveClaimAt7("old-other"), lenderAddress: otherLender },
+      },
+    };
+    const raw = JSON.stringify(seeded, null, 2);
+    fs.writeFileSync(registryPath, raw);
+
+    const incoming = await pendingBundle({
+      marketId: MARKET_ID_A, marketParams: MARKET_PARAMS_A, nonce: 7,
+      tiers: [{ amountWei: "70000000000", label: "new-70" }],
+    });
+    const resp = await postPresign(incoming);
+    expect(resp.status).toBe(200);
+
+    const stored = JSON.parse(fs.readFileSync(registryPath, "utf8"));
+    expect(stored.bundles[canonicalKey].status).toBe("broadcasting");
+    expect(stored.bundles[canonicalKey].lenderAddress).toBe(otherLender);
+    const currentPending = Object.values(stored.bundles)
+      .find((bundle) => bundle.status === "pending"
+        && bundle.lenderAddress?.toLowerCase() === currentLender.toLowerCase());
+    expect(currentPending).toBeDefined();
+  });
+
   it("D4: bản sao broadcasting đứng SAU pending ⇒ 409, registry nguyên vẹn", async () => {
     const dup = await pendingBundle({
       marketId: MARKET_ID_A, marketParams: MARKET_PARAMS_A, nonce: 7,

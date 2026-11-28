@@ -63,10 +63,7 @@ export function bundleLenderAddress(bundle) {
  * evidence before trusting the legacy global floor to it. No known lender stays
  * empty so callers keep the old (global) behavior instead of guessing.
  */
-export function inferRegistryLender(bundles, declared = "") {
-  const explicit = normalizeLenderAddress(declared);
-  if (explicit) return explicit;
-
+export function inferRegistryLender(bundles) {
   const lenders = new Set();
   let terminalOwner = "";
   let terminalNonce = -1;
@@ -94,8 +91,9 @@ export function inferRegistryLender(bundles, declared = "") {
  * Only a pure legacy file (no bundle declares a lender) keeps the pre-scope
  * behavior of assuming the current lender.
  *
- * `scope` may be a registry object (preferred) or the legacy string shape
- * (`registry.lenderAddress`).
+ * `scope` is a registry object (or a plain bundles map); `includeAmbiguous`
+ * lets safety-critical callers treat a missing-lender record as potentially
+ * ours (active-claim checks) while normal reads keep it hidden.
  */
 export function bundleBelongsToLender(bundle, lenderAddress, scope = null, { includeAmbiguous = false } = {}) {
   const expected = normalizeLenderAddress(lenderAddress);
@@ -104,14 +102,11 @@ export function bundleBelongsToLender(bundle, lenderAddress, scope = null, { inc
   const actual = bundleLenderAddress(bundle);
   if (actual) return actual === expected;
 
-  const context = typeof scope === "string"
-    ? { lenderAddress: normalizeLenderAddress(scope), hasBundleEvidence: false }
-    : scope;
-  const explicit = normalizeLenderAddress(context?.lenderAddress);
+  const explicit = normalizeLenderAddress(scope?.lenderAddress);
   if (explicit) return explicit === expected;
   if (includeAmbiguous) return true;
-  const scopeBundles = context?.bundles ?? context ?? {};
-  const hasBundleEvidence = Boolean(context?.hasBundleEvidence)
+  const scopeBundles = scope?.bundles ?? scope ?? {};
+  const hasBundleEvidence = Boolean(scope?.hasBundleEvidence)
     || Object.values(scopeBundles).some((item) => bundleLenderAddress(item));
   if (hasBundleEvidence) return false;
   return true;
@@ -135,12 +130,6 @@ function maxTerminalNonce(bundles) {
     if (Number.isFinite(value) && value > max) max = value;
   }
   return max;
-}
-
-/** Terminal record with no lender field: its nonce cannot be attributed safely. */
-function hasUnattributedTerminal(bundles) {
-  return Object.values(bundles ?? {}).some((bundle) =>
-    TERMINAL_STATUSES.has(bundle?.status) && !bundleLenderAddress(bundle));
 }
 
 /**
@@ -179,17 +168,14 @@ export function consumedWatermarksByLender(registry) {
   }
 
   // One-time migration: the old single field belongs to the lender inferred
-  // from the records, never to every lender that later shares the volume. If
-  // the only lender evidence is a pending/expired bundle whose nonce is BELOW
-  // that legacy floor, the floor cannot belong to it (an account's consumed
-  // nonce is never above its later new nonce) — leave it unattributed instead
-  // of letting the old lender's floor poison the new one.
+  // from the records, never to every lender that later shares the volume. It is
+  // only attributable when that lender's OWN known floor already reaches it:
+  // a global floor can be raised by a DIFFERENT lender later (rotation away and
+  // back), and copying that higher value back onto the first lender would
+  // re-create the exact reported bug (valid low nonce expires).
   const legacy = Number(registry?.consumedNonce);
-  const legacyAttributable = Boolean(explicitLender)
-    || (!hasUnattributedTerminal(bundles)
-      && Number.isFinite(legacy)
-      && legacy <= maxTerminalNonce(bundles));
-  if (registryLender && Number.isFinite(legacy) && legacy >= 0 && legacyAttributable) {
+  if (registryLender && Number.isFinite(legacy) && legacy >= 0
+    && legacy <= (result[registryLender] ?? -1)) {
     result[registryLender] = Math.max(result[registryLender] ?? -1, legacy);
   }
   return result;
@@ -270,21 +256,25 @@ function migrateRegistry(parsed) {
       ? parsed.orphanedLifecycleAlerts : {};
     const registry = { version: REGISTRY_VERSION, bundles, orphanedLifecycleAlerts };
     const explicitLender = normalizeLenderAddress(parsed.lenderAddress);
-    const inferredLender = inferRegistryLender(bundles);
-    const legacyField = Number(parsed.consumedNonce);
     const hasUnattributedBundle = Object.values(bundles).some((bundle) => !bundleLenderAddress(bundle));
-    const legacyAttributable = !Number.isFinite(legacyField)
-      || legacyField < 0
-      || (!hasUnattributedTerminal(bundles) && legacyField <= maxTerminalNonce(bundles));
-    registry.lenderAddress = explicitLender
-      || (!hasUnattributedBundle && legacyAttributable ? inferredLender : "");
-    registry.consumedNonce = consumedWatermark({ consumedNonce: parsed.consumedNonce, bundles });
-    registry.consumedNonceByLender = consumedWatermarksByLender({
+    const candidateLender = explicitLender || inferRegistryLender(bundles);
+    const consumedNonceByLender = consumedWatermarksByLender({
       consumedNonce: parsed.consumedNonce,
       consumedNonceByLender: parsed.consumedNonceByLender,
       bundles,
-      lenderAddress: registry.lenderAddress,
+      // Only an EXPLICIT owner may claim a terminal record that has no
+      // lenderAddress. The candidate is inferred from other bundles; passing it
+      // here would re-attribute an old unattributed terminal to the new lender.
+      lenderAddress: explicitLender,
     });
+    const legacyField = Number(parsed.consumedNonce);
+    const legacyAttributable = !Number.isFinite(legacyField)
+      || legacyField < 0
+      || legacyField <= (consumedNonceByLender[candidateLender] ?? -1);
+    registry.lenderAddress = explicitLender
+      || (!hasUnattributedBundle && legacyAttributable ? candidateLender : "");
+    registry.consumedNonce = consumedWatermark({ consumedNonce: parsed.consumedNonce, bundles });
+    registry.consumedNonceByLender = consumedNonceByLender;
     return registry;
   }
   throw new Error("Presigned registry must use version 3 (or legacy version 2) with a bundles object");

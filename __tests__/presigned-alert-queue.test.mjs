@@ -37,6 +37,29 @@ describe("durable lifecycle alert outbox", () => {
     expect(read(filePath).a.lifecycleAlerts[0].state).toBe("sent");
   });
 
+  it("chỉ gửi alert của lender hiện tại", async () => {
+    const currentLender = "0x" + "a".repeat(40);
+    const otherLender = "0x" + "b".repeat(40);
+    const alert = (id, nonce) => ({
+      kind: "expired", state: "pending", queuedAt: new Date(BASE).toISOString(),
+      attempts: 0, nextAttemptAt: null, leaseId: null, leaseUntil: null,
+      info: { id, marketId: "m", nonce },
+    });
+    const filePath = fixture({
+      a: { ...pending(3), lenderAddress: otherLender, lifecycleAlerts: [alert("a", 3)] },
+      b: { ...pending(4), lenderAddress: currentLender, lifecycleAlerts: [alert("b", 4)] },
+    });
+    const send = vi.fn(async () => {});
+    const result = await drainLifecycleAlerts({
+      filePath, updateRegistry, send, now: () => BASE, logger: silent,
+      lenderAddress: currentLender,
+    });
+    expect(result.sent).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(read(filePath).a.lifecycleAlerts[0].state).toBe("pending");
+    expect(read(filePath).b.lifecycleAlerts[0].state).toBe("sent");
+  });
+
   it("keeps failed events after restart and retries after persisted backoff", async () => {
     const filePath = fixture({ a: pending(3) });
     await run(filePath, { getTransactionCount: async () => 4 });

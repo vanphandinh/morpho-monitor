@@ -1,5 +1,5 @@
 import { keccak256 } from "viem";
-import { parseBundleKey, marketBundles, consumedWatermark, bundleBelongsToLender, normalizeLenderAddress, readRegistry, TERMINAL_STATUSES } from "./presigned-store.mjs";
+import { parseBundleKey, marketBundles, consumedWatermark, bundleBelongsToLender, bundleLenderAddress, normalizeLenderAddress, readRegistry, TERMINAL_STATUSES } from "./presigned-store.mjs";
 import { isConfigVerifyError } from "./presign-verify.mjs";
 import { queueBundleAlert } from "./presigned-alert-queue.mjs";
 
@@ -80,7 +80,7 @@ export const SUPERSEDED_REASON = "nonce consumed by another transaction — this
  * Pending với nonce hỏng (không parse được số) vẫn tính là CÓ VIỆC: fail
  * closed — trạng thái lạ không được phép kích hoạt chế độ bỏ qua.
  */
-export function registryHasWork(registry, lenderAddress = "", { includeAmbiguous = false } = {}) {
+export function registryHasWork(registry, lenderAddress = "") {
   for (const bundle of Object.values(registry?.bundles ?? {})) {
     const status = bundle?.status;
     if (status !== "broadcasting" && status !== "pending") continue;
@@ -88,8 +88,8 @@ export function registryHasWork(registry, lenderAddress = "", { includeAmbiguous
     // another lender's and must not force a nonce read every cycle. An
     // ambiguous BROADCASTING claim can never be ignored: it may be ours and
     // needs reconciliation.
-    const ambiguous = includeAmbiguous && status === "broadcasting";
-    if (!bundleBelongsToLender(bundle, lenderAddress, registry, { includeAmbiguous: ambiguous })) continue;
+    const includeAmbiguous = status === "broadcasting";
+    if (!bundleBelongsToLender(bundle, lenderAddress, registry, { includeAmbiguous })) continue;
     return true;
   }
   return false;
@@ -296,7 +296,12 @@ export async function purgeExpiredRungs({ filePath, updateRegistry, lenderAddres
             nonce,
           );
         }
-        reg.consumedNonce = Math.max(Number(reg.consumedNonce) || -1, nonce, consumedWatermark(reg));
+        const existingFloor = Number(reg.consumedNonce);
+        reg.consumedNonce = Math.max(
+          Number.isFinite(existingFloor) ? existingFloor : -1,
+          nonce,
+          consumedWatermark(reg),
+        );
         delete reg.bundles[key];
         purged.push(key);
       }
@@ -333,7 +338,7 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
   // nhất, bundle mới chỉ được claim ở chu kỳ kế tiếp như trước đây.
   let idle = false;
   try {
-    idle = !registryHasWork(readRegistry(filePath), lenderAddress, { includeAmbiguous: true });
+    idle = !registryHasWork(readRegistry(filePath), lenderAddress);
   } catch {
     idle = false; // không đọc được registry ⇒ không được coi là idle
   }
@@ -379,8 +384,11 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
     // receipt evidence for a lower-nonce claim. Terminal records are inert.
     // Claims of another lender on the same volume are inert too — their nonce
     // belongs to a different account and must never be reconciled here.
+    // A legacy claim with NO lenderAddress is ambiguous: if it could be
+    // claimable at the current nonce, fail closed and report it instead of
+    // rebroadcasting bytes that may belong to another account.
     const claims = entries
-      .filter(([, bundle]) => bundleBelongsToLender(bundle, lenderAddress, registry, { includeAmbiguous: true }))
+      .filter(([, bundle]) => bundleBelongsToLender(bundle, lenderAddress, registry))
       .filter(([, bundle]) => isActiveClaim(bundle) && Number(bundle.nonce) <= Number(nonce))
       .sort(compareClaimAge);
     const byNonce = new Map();
@@ -397,6 +405,21 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
     // Exactly one claim per cycle, oldest broadcastingAt first. Never claim a
     // new bundle while a durable claim is still being reconciled.
     if (claims.length > 0) return reconcileBroadcasting(claims[0][0], claims[0][1]);
+
+    // No claim of the current lender, but a legacy claim without lenderAddress
+    // could still be claimable at this nonce. Never rebroadcast bytes that may
+    // belong to another account; surface it for manual reconciliation instead.
+    const ambiguousClaim = entries.find(([, bundle]) =>
+      isActiveClaim(bundle)
+      && !bundleLenderAddress(bundle)
+      && !bundleBelongsToLender(bundle, lenderAddress, registry)
+      && Number(bundle.nonce) <= Number(nonce));
+    if (ambiguousClaim) {
+      const [id, bundle] = ambiguousClaim;
+      const diagnostic = `legacy broadcasting bundle ${id} has no lenderAddress and nonce ${bundle.nonce} <= current pending nonce ${nonce}; manual reconciliation required — refusing to rebroadcast bytes that may belong to another account`;
+      logger?.warn?.(`[presign] ${diagnostic}`);
+      return { id, existing: true, stuck: true, bundle, diagnostic };
+    }
 
     // Multi-nonce ladder (v3): entries are keyed `marketId@nonce`, so a market
     // can hold several bundles at once. Only the entry at the CURRENT on-chain
