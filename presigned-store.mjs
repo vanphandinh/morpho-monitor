@@ -50,7 +50,8 @@ export function normalizeLenderAddress(value) {
 
 /** The lender that signed a bundle, when the on-disk record carries one. */
 export function bundleLenderAddress(bundle) {
-  return normalizeLenderAddress(bundle?.lenderAddress);
+  return normalizeLenderAddress(bundle?.lenderAddress)
+    || normalizeLenderAddress(bundle?.signerAddress);
 }
 
 /**
@@ -442,13 +443,15 @@ export async function updateRegistry(filePath, mutate, opts = {}) {
     const consumedFloor = consumedWatermark(registry);
     const perLenderFloors = consumedWatermarksByLender(registry);
     const hadLender = Boolean(normalizeLenderAddress(registry.lenderAddress));
+    const existingBundleLender = inferRegistryLender(registry.bundles);
     // A fresh/legacy file with no nonce history can safely claim its owner now;
     // a file with an unattributed global floor must keep that ambiguity so the
     // old lender's nonce never becomes the new lender's floor.
     const finalize = () => {
       const hasUnattributedBundle = Object.values(registry.bundles)
         .some((bundle) => !bundleLenderAddress(bundle));
-      if (configuredLender && !hadLender && consumedFloor < 0 && !hasUnattributedBundle) {
+      if (configuredLender && !hadLender && consumedFloor < 0 && !hasUnattributedBundle
+        && (!existingBundleLender || existingBundleLender === configuredLender)) {
         registry.lenderAddress = configuredLender;
       }
       // Tự TIẾN khi mutation đánh dấu terminal, tự CHẶN LÙI khi xoá record:
@@ -497,6 +500,11 @@ export function registrySummary(bundle) {
     exists: true,
     status: bundle.status || "pending",
     nonce: bundle.nonce,
+    lenderAddress: bundle.lenderAddress ?? bundle.signerAddress ?? null,
+    // Record trước khi có field lenderAddress: vẫn hiển thị để user xoá được,
+    // nhưng không được merge mù (POST trả 409). signerAddress (nếu đã recover
+    // được từ rawTx) làm record hết ambiguous.
+    ambiguousLender: !bundleLenderAddress(bundle),
     createdAt: bundle.createdAt,
     // Terminal retention/display timestamp (null while not terminal).
     terminalAt: bundle.terminalAt ?? null,
@@ -538,12 +546,12 @@ export function marketBundles(registryOrBundles, marketId, lenderAddress = "", {
  * the broadcaster resolves same-nonce races by trigger order. When
  * `lenderAddress` is given, bundles belonging to other lenders are hidden.
  */
-export function nonceRounds(registryOrBundles, lenderAddress = "") {
+export function nonceRounds(registryOrBundles, lenderAddress = "", { includeAmbiguous = false } = {}) {
   const bundles = registryOrBundles?.bundles ?? registryOrBundles ?? {};
   const scope = lenderScope(registryOrBundles);
   const rounds = new Map();
   for (const [key, bundle] of Object.entries(bundles)) {
-    if (!bundleBelongsToLender(bundle, lenderAddress, scope)) continue;
+    if (!bundleBelongsToLender(bundle, lenderAddress, scope, { includeAmbiguous })) continue;
     const marketId = String(bundle?.marketId ?? parseBundleKey(key).marketId).toLowerCase();
     const n = Number(bundle?.nonce);
     if (!Number.isFinite(n)) continue;

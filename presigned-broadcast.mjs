@@ -1,6 +1,6 @@
 import { keccak256 } from "viem";
 import { parseBundleKey, marketBundles, consumedWatermark, bundleBelongsToLender, bundleLenderAddress, normalizeLenderAddress, readRegistry, TERMINAL_STATUSES } from "./presigned-store.mjs";
-import { isConfigVerifyError } from "./presign-verify.mjs";
+import { isConfigVerifyError, recoverSignedTxSender } from "./presign-verify.mjs";
 import { queueBundleAlert } from "./presigned-alert-queue.mjs";
 
 /**
@@ -288,7 +288,8 @@ export async function purgeExpiredRungs({ filePath, updateRegistry, lenderAddres
         if (bundle.lifecycleAlerts?.some((alert) => alert.state !== "sent")) continue;
         // Nâng mốc TRƯỚC khi record biến mất khỏi file — nếu không, nonce này "sống lại".
         const lender = normalizeLenderAddress(bundle.lenderAddress)
-          || normalizeLenderAddress(reg.lenderAddress);
+          || normalizeLenderAddress(reg.lenderAddress)
+          || normalizeLenderAddress(lenderAddress);
         if (lender) {
           reg.consumedNonceByLender ??= {};
           reg.consumedNonceByLender[lender] = Math.max(
@@ -360,6 +361,25 @@ export async function broadcastEligible({ client, lenderAddress, filePath, snaps
   // ---- Phase 1: durable claim under the registry lock (no network I/O) ----
   const claim = await updateRegistry(filePath, async (registry) => {
     const entries = Object.entries(registry.bundles);
+
+    // Legacy active claims often predate `bundle.lenderAddress`. Recover the
+    // signer from the exact persisted bytes so we can tell whether the claim is
+    // ours: a foreign claim must become inert instead of blocking the ladder
+    // forever, while our own claim still goes through receipt reconciliation.
+    for (const [id, bundle] of entries) {
+      if (!isActiveClaim(bundle) || bundleLenderAddress(bundle)) continue;
+      const rawTx = bundle.rawTx;
+      if (typeof rawTx !== "string") continue;
+      if (bundle.txHash && keccak256(rawTx) !== bundle.txHash) continue;
+      const signer = await recoverSignedTxSender(rawTx);
+      if (!signer) continue;
+      bundle.signerAddress = signer;
+      if (signer === normalizeLenderAddress(lenderAddress)) {
+        bundle.lenderAddress = signer;
+      } else {
+        logger?.warn?.(`[presign] legacy claim ${id} recovered signer ${signer.slice(0, 10)}… is not the current lender ${String(lenderAddress).slice(0, 10)}… — keeping it inert`);
+      }
+    }
 
     // A terminal record consumed its nonce forever (submitted OR failed) —
     // even after its rawTx was deleted. Every pending bundle at or below the

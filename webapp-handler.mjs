@@ -269,7 +269,7 @@ export function createRequestHandler({
         // liên tiếp). Trả ladder nonce tăng dần + rounds cùng nonce để browser
         // vẽ overview và cảnh báo race. Chỉ bundle của LENDER_ADDRESS hiện tại:
         // volume có thể còn bundle của lender cũ sau khi đổi .env.
-        const rounds = nonceRounds(registry, LENDER_ADDRESS)
+        const rounds = nonceRounds(registry, LENDER_ADDRESS, { includeAmbiguous: true })
           .map(({ nonce, entries }) => ({
             nonce,
             markets: entries
@@ -281,7 +281,7 @@ export function createRequestHandler({
           lenderAddress: LENDER_ADDRESS,
           markets: markets.map((market) => ({
             id: market.id,
-            ladder: marketBundles(registry, market.id, LENDER_ADDRESS).map(({ key, bundle }) => ({ key, ...registrySummary(bundle) })),
+            ladder: marketBundles(registry, market.id, LENDER_ADDRESS, { includeAmbiguous: true }).map(({ key, bundle }) => ({ key, ...registrySummary(bundle) })),
           })),
           rounds,
         });
@@ -299,7 +299,7 @@ export function createRequestHandler({
       try {
         const marketId = requireMarket(new URL(req.url, "http://localhost").searchParams.get("market"));
         // v3: trả LADDER — mọi bundle của market này, nonce tăng dần, chỉ lender hiện tại.
-        const ladder = marketBundles(readRegistry(presignedPath), marketId, LENDER_ADDRESS)
+        const ladder = marketBundles(readRegistry(presignedPath), marketId, LENDER_ADDRESS, { includeAmbiguous: true })
           .map(({ key, bundle }) => ({ key, ...registrySummary(bundle) }));
         const head = ladder[0];
         sendJson(res, 200, {
@@ -405,7 +405,7 @@ export function createRequestHandler({
           // delete EVERY bundle of this market (old per-market semantics,
           // still guarded by the active-claim check). With nonce → only that
           // ladder rung.
-          const targets = marketBundles(registry, marketId, LENDER_ADDRESS);
+          const targets = marketBundles(registry, marketId, LENDER_ADDRESS, { includeAmbiguous: true });
           if (tierIdx !== null) {
             // v3 ladder: `tier` KHÔNG kèm `nonce` là mơ hồ khi market có nhiều
             // rung — trước fix luôn sửa rung nonce thấp nhất, có thể khác rung
@@ -604,7 +604,7 @@ export function createRequestHandler({
             if (sameIdentity.length === 0 && allSameIdentity.length > 0) {
               throw Object.assign(
                 new Error(
-                  `nonce ${incoming.nonce} đang có bundle legacy không có lenderAddress (${allSameIdentity[0].key.slice(0, 22)}…) — không thể merge an toàn; hãy ký ở nonce khác`
+                  `nonce ${incoming.nonce} đang có bundle legacy không có lenderAddress (${allSameIdentity[0].key.slice(0, 22)}…) — không thể merge an toàn; xoá rung đó trong mục “Bundle trên server” rồi lưu lại, hoặc ký ở nonce khác`
                 ),
                 { code: NONCE_NOT_CLAIMABLE }
               );

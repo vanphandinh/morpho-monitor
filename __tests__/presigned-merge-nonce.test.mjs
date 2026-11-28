@@ -129,12 +129,19 @@ describe("merge rung cùng nonce không phụ thuộc type nonce", () => {
   // identity ⇒ overview báo race giả cho cùng một market.
   // D16 vẫn phải áp dụng cho record legacy thiếu lenderAddress: nếu bỏ qua,
   // POST sẽ hồi sinh một nonce đã tiêu thụ thành pending.
-  it("D16: rung expired legacy thiếu lenderAddress vẫn chặn POST cùng nonce", async () => {
+  it("D16: rung expired legacy thiếu lenderAddress trong file mixed vẫn chặn POST cùng nonce", async () => {
     const key = `${MARKET_ID_A}@7`;
+    const currentLender = lenderAccount().address;
     const seeded = {
       version: 3,
       bundles: {
         [key]: { marketId: MARKET_ID_A, nonce: 7, status: "expired", withdrawals: [] },
+        // Mixed file: có ít nhất một bundle mang lenderAddress ⇒ record trên
+        // không còn được coi mặc định là của lender hiện tại.
+        [`${MARKET_ID_A}@8`]: {
+          marketId: MARKET_ID_A, lenderAddress: currentLender, nonce: 8,
+          status: "pending", withdrawals: [],
+        },
       },
     };
     const raw = JSON.stringify(seeded, null, 2);

@@ -116,6 +116,27 @@ describe("presign API (production handler over real HTTP)", () => {
     expect(resp.json.terminalAt).toBe("2026-09-23T00:00:00.000Z");
   });
 
+  it("rung legacy thiếu lenderAddress vẫn hiển thị để xoá được (không merge mù)", async () => {
+    const key = `${MARKET_A}@7`;
+    seedRegistry({
+      [key]: {
+        marketId: MARKET_A,
+        nonce: 7,
+        status: "pending",
+        withdrawals: [{ label: "legacy", amountWei: "10", signedTx: "0x01" }],
+      },
+    });
+
+    const presign = await api("GET", `/api/presign?market=${MARKET_A}`);
+    expect(presign.status).toBe(200);
+    expect(presign.json.ladder).toHaveLength(1);
+    expect(presign.json.ladder[0]).toMatchObject({ key, ambiguousLender: true });
+
+    const deleted = await api("DELETE", `/api/presign?market=${MARKET_A}&nonce=7`);
+    expect(deleted.status).toBe(200);
+    expect(JSON.parse(fs.readFileSync(registryPath, "utf8")).bundles[key]).toBeUndefined();
+  });
+
   it("bundle của lender cũ bị ẩn khỏi ladder/overview và không bị DELETE của lender mới xoá", async () => {
     const key = `${MARKET_A}@7`;
     seedRegistry({

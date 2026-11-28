@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { broadcastEligible, purgeExpiredRungs } from "../presigned-broadcast.mjs";
-import { updateRegistry } from "../presigned-store.mjs";
+import { consumedWatermark, readRegistry, updateRegistry } from "../presigned-store.mjs";
 
 const NOW = Date.parse("2026-09-26T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -47,6 +47,20 @@ const pendingAt = (nonce, extra = {}) => ({
 });
 
 describe("dọn rung expired (chẩn đoán 2026-09-26)", () => {
+  it("pure legacy purge vẫn giữ global floor cho scoped watermark", async () => {
+    const filePath = tempRegistry();
+    seed(filePath, { version: 3, consumedNonce: -1, bundles: {
+      "m1@2550": expiredEmpty(), // không có lenderAddress
+    } });
+
+    const result = await purgeExpiredRungs({
+      filePath, updateRegistry, now: () => NOW, retentionMs: HOUR, logger: silent, lenderAddress: "x",
+    });
+    expect(result.purged).toBe(1);
+    expect(read(filePath).bundles).toEqual({});
+    expect(consumedWatermark(readRegistry(filePath), "x")).toBeGreaterThanOrEqual(2550);
+  });
+
   it("purge chỉ dọn lender hiện tại và nâng đúng consumedNonceByLender", async () => {
     const filePath = tempRegistry();
     const A = "0x" + "a".repeat(40);
