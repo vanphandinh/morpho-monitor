@@ -1,11 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import { loadMarketsDocument, normalizeMarkets } from "./market-config.mjs";
+import {
+  applyMarketOverrides,
+  loadMarketsDocument,
+  loadMarketOverrides,
+  normalizeMarkets,
+} from "./market-config.mjs";
 import { withFileLock } from "./file-lock.mjs";
 
 export const MORPHO_API_URL_DEFAULT = "https://api.morpho.org";
 export const DEFAULT_MANUAL_MARKETS_FILE = "./config/markets.json";
 export const DEFAULT_AUTO_MARKETS_FILE = "./data/markets.auto.json";
+export const DEFAULT_MARKETS_OVERRIDES_FILE = "./config/markets.overrides.json";
 
 /**
  * Resolve a configured markets path against the application directory while
@@ -470,10 +476,13 @@ export async function discoverAndWriteMarkets({
 /**
  * Read-only resolution for the long-running services: manual file first,
  * then the auto file, then in-memory discovery for local/direct runs.
+ * Per-market overrides are applied last, so they win over every source
+ * without rewriting the auto-discovered file.
  */
 export async function resolveMarkets({
   marketsFile,
   autoMarketsFile,
+  overridesFile,
   lenderAddress,
   chainId,
   morphoBlueAddress,
@@ -484,16 +493,31 @@ export async function resolveMarkets({
   timeoutMs = 10_000,
   fileExists = fs.existsSync,
   readDocument = loadMarketsDocument,
+  readOverrides = loadMarketOverrides,
   discovery = discoverMarkets,
   logger = console,
 } = {}) {
   const manualPath = marketsFile?.trim() || DEFAULT_MANUAL_MARKETS_FILE;
   const autoPath = autoMarketsFile?.trim() || DEFAULT_AUTO_MARKETS_FILE;
+  const overridesPath = overridesFile?.trim() || DEFAULT_MARKETS_OVERRIDES_FILE;
+  const overrides = readOverrides(overridesPath);
+
+  const withOverrides = (markets) => {
+    const result = applyMarketOverrides(markets, overrides);
+    if (result.applied.length > 0) {
+      logger.log(`[markets] override: ${result.applied.length} market(s) từ ${overridesPath}`);
+    }
+    for (const id of result.unmatched) {
+      logger.warn(`[markets] override bỏ qua ${id}: không có trong danh sách market hiện tại`);
+    }
+    return result.markets;
+  };
 
   if (fileExists(manualPath)) {
     const { markets } = readDocument(manualPath);
-    logger.log(`[markets] file mode: ${markets.length} market(s) từ ${manualPath}`);
-    return markets;
+    const effective = withOverrides(markets);
+    logger.log(`[markets] file mode: ${effective.length} market(s) từ ${manualPath}`);
+    return effective;
   }
 
   if (fileExists(autoPath)) {
@@ -506,11 +530,12 @@ export async function resolveMarkets({
       morphoBlueAddress,
       filePath: autoPath,
     });
+    const effective = withOverrides(markets);
     logger.log(
-      `[markets] file mode (auto): ${markets.length} market(s) từ ${autoPath}` +
+      `[markets] file mode (auto): ${effective.length} market(s) từ ${autoPath}` +
       ` — generatedAt=${document?.generatedAt ?? "unknown"}`,
     );
-    return markets;
+    return effective;
   }
 
   assertAutoAllowed({ lenderAddress, morphoBlueAddress, canonicalMorphoBlueAddress });
@@ -518,12 +543,12 @@ export async function resolveMarkets({
     `[markets] auto mode (in-memory): không thấy ${manualPath} hoặc ${autoPath} — ` +
     `dò chain ${chainId} cho lender ${lenderAddress}`,
   );
-  return discovery({
+  return withOverrides(await discovery({
     lenderAddress,
     chainId,
     apiUrl,
     minLiquidity,
     suddenDrainMultiplier,
     timeoutMs,
-  });
+  }));
 }

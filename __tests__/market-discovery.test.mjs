@@ -653,4 +653,87 @@ describe("resolveMarkets", () => {
       logger: { log: vi.fn(), warn: vi.fn() },
     })).rejects.toMatchObject({ code: "AUTO_MARKETS_CUSTOM_MORPHO" });
   });
+
+  it("auto file + override → giá trị hiệu lực, auto file vẫn raw", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpho-ov-auto-"));
+    const autoFile = path.join(dir, "markets.auto.json");
+    const overrideFile = path.join(dir, "markets.overrides.json");
+    await writeAutoMarketsFile({
+      filePath: autoFile, markets: MARKETS, chainId: 1,
+      morphoBlueAddress: MORPHO, lenderAddress: LENDER,
+    });
+    fs.writeFileSync(overrideFile, JSON.stringify({
+      version: 1,
+      markets: [{ id: ID_A, suddenDrainMultiplier: 3 }],
+    }));
+
+    const markets = await resolveMarkets({
+      marketsFile: path.join(dir, "missing-manual.json"),
+      autoMarketsFile: autoFile,
+      overridesFile: overrideFile,
+      lenderAddress: LENDER, chainId: 1, morphoBlueAddress: MORPHO,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    expect(markets[0].suddenDrainMultiplier).toBe(3);
+    const raw = JSON.parse(fs.readFileSync(autoFile, "utf8"));
+    expect(raw.markets[0].suddenDrainMultiplier).toBe(2);
+  });
+
+  it("manual file + override → override thắng", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpho-ov-manual-"));
+    const manualFile = path.join(dir, "markets.json");
+    const overrideFile = path.join(dir, "markets.overrides.json");
+    fs.writeFileSync(manualFile, JSON.stringify({
+      version: 1,
+      markets: [{ id: ID_A, minLiquidity: "100", suddenDrainMultiplier: 2 }],
+    }));
+    fs.writeFileSync(overrideFile, JSON.stringify({
+      version: 1,
+      markets: [{ id: ID_A, suddenDrainMultiplier: 3 }],
+    }));
+
+    const markets = await resolveMarkets({
+      marketsFile: manualFile, autoMarketsFile: path.join(dir, "missing-auto.json"),
+      overridesFile: overrideFile,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    expect(markets).toEqual([{ id: ID_A, minLiquidity: "100", suddenDrainMultiplier: 3 }]);
+  });
+
+  it("override id không có trong set → warn, bỏ qua", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpho-ov-unmatched-"));
+    const manualFile = path.join(dir, "markets.json");
+    const overrideFile = path.join(dir, "markets.overrides.json");
+    fs.writeFileSync(manualFile, JSON.stringify({
+      version: 1, markets: [{ id: ID_A, minLiquidity: "100", suddenDrainMultiplier: 2 }],
+    }));
+    fs.writeFileSync(overrideFile, JSON.stringify({
+      version: 1, markets: [{ id: ID_B, suddenDrainMultiplier: 3 }],
+    }));
+    const warn = vi.fn();
+
+    const markets = await resolveMarkets({
+      marketsFile: manualFile, autoMarketsFile: path.join(dir, "missing-auto.json"),
+      overridesFile: overrideFile,
+      logger: { log: vi.fn(), warn },
+    });
+
+    expect(markets[0].suddenDrainMultiplier).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(ID_B));
+  });
+
+  it("override hỏng → reject MARKET_OVERRIDES_INVALID", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpho-ov-bad-"));
+    const bad = path.join(dir, "markets.overrides.json");
+    fs.writeFileSync(bad, "{}");
+    await expect(resolveMarkets({
+      marketsFile: path.join(dir, "missing-manual.json"),
+      autoMarketsFile: path.join(dir, "missing-auto.json"),
+      overridesFile: bad,
+      lenderAddress: LENDER, chainId: 1, morphoBlueAddress: MORPHO,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    })).rejects.toMatchObject({ code: "MARKET_OVERRIDES_INVALID" });
+  });
 });
