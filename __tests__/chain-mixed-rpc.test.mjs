@@ -251,6 +251,7 @@ function childEnv(rpcUrls, marketsFile, overrides = {}) {
     CHAIN_ID: String(GOOD_CHAIN_ID),
     CHAIN_CONFIG_FILE: path.join(ROOT, "config", "chains.json"),
     MARKETS_FILE: marketsFile,
+    MARKETS_OVERRIDES_FILE: path.join(path.dirname(marketsFile), "missing-overrides.json"),
     LENDER_ADDRESS,
     RPC_URLS: rpcUrls.join(","),
     // Không mở WebSocket thật; monitor chỉ dùng polling trong test.

@@ -428,8 +428,8 @@ export async function discoverAndWriteMarkets({
 } = {}) {
   const manualPath = marketsFile?.trim() || DEFAULT_MANUAL_MARKETS_FILE;
   const autoPath = autoMarketsFile?.trim() || DEFAULT_AUTO_MARKETS_FILE;
-  const overridesPath = overridesFile?.trim() || DEFAULT_MARKETS_OVERRIDES_FILE;
-  const overrides = readOverrides(overridesPath);
+  const overridesPath = overridesFile?.trim() || null;
+  const overrides = overridesPath ? readOverrides(overridesPath) : new Map();
   if (overrides.size > 0) {
     logger.log(
       `[markets] override: ${overrides.size} market(s) từ ${overridesPath} (áp dụng lúc resolve)`,
@@ -512,8 +512,8 @@ export async function resolveMarkets({
 } = {}) {
   const manualPath = marketsFile?.trim() || DEFAULT_MANUAL_MARKETS_FILE;
   const autoPath = autoMarketsFile?.trim() || DEFAULT_AUTO_MARKETS_FILE;
-  const overridesPath = overridesFile?.trim() || DEFAULT_MARKETS_OVERRIDES_FILE;
-  const overrides = readOverrides(overridesPath);
+  const overridesPath = overridesFile?.trim() || null;
+  const overrides = overridesPath ? readOverrides(overridesPath) : new Map();
 
   const withOverrides = (markets) => {
     const result = applyMarketOverrides(markets, overrides);

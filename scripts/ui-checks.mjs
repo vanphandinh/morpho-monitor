@@ -168,6 +168,7 @@ function writeFixture(port) {
     `WEBAPP_PORT=${port}`,
     `WEBAPP_PASSWORD=${FIXTURE_PASSWORD}`,
     "MARKETS_FILE=./ci-fixture/markets.json",
+    "MARKETS_OVERRIDES_FILE=./ci-fixture/markets.overrides.json",
     "PRESIGNED_FILE=./ci-fixture/presigned.json",
     "",
   ].join("\n"));

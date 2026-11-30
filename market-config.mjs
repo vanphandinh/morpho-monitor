@@ -129,8 +129,11 @@ export function normalizeMarketOverrides(parsed, { filePath = "markets.overrides
       override.minLiquidity = entry.minLiquidity;
     }
     if (entry.suddenDrainMultiplier !== undefined) {
-      const multiplier = Number(entry.suddenDrainMultiplier);
-      if (!Number.isFinite(multiplier) || multiplier < 1) {
+      const raw = entry.suddenDrainMultiplier;
+      const numeric = typeof raw === "number"
+        || (typeof raw === "string" && raw.trim() !== "");
+      const multiplier = Number(raw);
+      if (!numeric || !Number.isFinite(multiplier) || multiplier < 1) {
         throw overridesError(filePath, `markets[${index}].suddenDrainMultiplier phải >= 1.`);
       }
       override.suddenDrainMultiplier = multiplier;

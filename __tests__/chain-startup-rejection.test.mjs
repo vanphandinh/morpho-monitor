@@ -97,6 +97,7 @@ function childEnv(rpcUrl, marketsFile) {
     CHAIN_ID: String(EXPECTED_CHAIN_ID),
     CHAIN_CONFIG_FILE: path.join(ROOT, "config", "chains.json"),
     MARKETS_FILE: marketsFile,
+    MARKETS_OVERRIDES_FILE: path.join(path.dirname(marketsFile), "missing-overrides.json"),
     LENDER_ADDRESS,
     RPC_URLS: rpcUrl,
     // Không để monitor mở WebSocket thật sau khi reader được tạo.

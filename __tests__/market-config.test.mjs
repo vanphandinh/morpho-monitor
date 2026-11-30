@@ -102,6 +102,25 @@ describe("per-market overrides", () => {
     expect(loadMarketOverrides(file).get(ID_A)).toEqual({ suddenDrainMultiplier: 3 });
   });
 
+  it("loadMarketOverrides: từ chối boolean/array cho multiplier", () => {
+    for (const value of [true, false, [2], { value: 2 }]) {
+      const file = temporaryJson({
+        version: 1,
+        markets: [{ id: ID_A, suddenDrainMultiplier: value }],
+      });
+      const err = (() => { try { loadMarketOverrides(file); } catch (e) { return e; } })();
+      expect(err?.code).toBe(MARKET_OVERRIDES_INVALID);
+    }
+  });
+
+  it("loadMarketOverrides: JSON hỏng → MARKET_OVERRIDES_INVALID", () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "morpho-ov-json-")), "bad.json");
+    fs.writeFileSync(file, "{not json");
+    const err = (() => { try { loadMarketOverrides(file); } catch (e) { return e; } })();
+    expect(err?.code).toBe(MARKET_OVERRIDES_INVALID);
+    expect(err.message).toContain(file);
+  });
+
   it("applyMarketOverrides: merge partial, báo unmatched", () => {
     const markets = [{ id: ID_A, minLiquidity: "100", suddenDrainMultiplier: 2 }];
     const result = applyMarketOverrides(markets, new Map([
