@@ -2,8 +2,8 @@
 
 Mỗi chain chạy **một stack đầy đủ, độc lập**: monitor + webapp + proxy, registry
 riêng, volume riêng, port/domain riêng. Code dùng **cùng một image/tag** — clone
-chỉ khác `.env`, `config/markets.json` (tùy chọn) và `CHAIN_ID`; không copy source,
-không sửa code cho từng chain. Nếu bỏ trống `config/markets.json`, mỗi clone tự dò
+chỉ khác `.env`, `config/markets.json` / `config/markets.overrides.json` (tùy chọn)
+và `CHAIN_ID`; không copy source, không sửa code cho từng chain. Nếu bỏ trống `config/markets.json`, mỗi clone tự dò
 market của chain mình và ghi `data/markets.auto.json` trong volume riêng.
 
 ## 1. Chain metadata
@@ -62,6 +62,7 @@ cp config/markets.example.json config/markets.json
 #    data/markets.auto.json (volume data riêng của clone). Restart để refresh.
 #    Muốn giữ auto nhưng chỉnh riêng 1 market: tạo config/markets.overrides.json
 #    (id + field muốn đổi); override thắng auto, không cần tắt discovery.
+#    Override không thể thêm/bớt market; id không khớp bị cảnh báo và bỏ qua.
 #    Không dùng chung volume data giữa các clone. config/ vẫn read-only;
 #    chỉ volume data/ cần writable.
 #    Vận hành:

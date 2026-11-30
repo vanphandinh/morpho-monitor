@@ -36,6 +36,14 @@ export function preflightMarketsFile(filePath) {
   throw err;
 }
 
+/** Parse a finite multiplier >= 1; reject booleans/arrays/objects. */
+function parseSuddenDrainMultiplier(raw) {
+  const numeric = typeof raw === "number"
+    || (typeof raw === "string" && raw.trim() !== "");
+  const multiplier = Number(raw);
+  return numeric && Number.isFinite(multiplier) && multiplier >= 1 ? multiplier : null;
+}
+
 /**
  * Validate and normalize a markets document. Shared by manual file loading
  * and Morpho API discovery so both sources enforce the same 1–9 contract.
@@ -60,14 +68,15 @@ export function normalizeMarkets(parsed, { label = "markets.json" } = {}) {
     if (typeof market.minLiquidity !== "string" || !/^\d+(?:\.\d+)?$/.test(market.minLiquidity)) {
       throw new Error(`markets[${index}].minLiquidity must be a non-negative decimal string`);
     }
-    const multiplier = market.suddenDrainMultiplier;
-    if (multiplier != null && (!Number.isFinite(Number(multiplier)) || Number(multiplier) < 1)) {
-      throw new Error(`markets[${index}].suddenDrainMultiplier must be at least 1`);
+    const rawMultiplier = market.suddenDrainMultiplier;
+    const multiplier = rawMultiplier == null ? null : parseSuddenDrainMultiplier(rawMultiplier);
+    if (rawMultiplier != null && multiplier == null) {
+      throw new Error(`markets[${index}].suddenDrainMultiplier must be a number >= 1`);
     }
     return {
       id,
       minLiquidity: market.minLiquidity,
-      suddenDrainMultiplier: multiplier == null ? 2 : Number(multiplier),
+      suddenDrainMultiplier: multiplier ?? 2,
     };
   });
 }
@@ -129,12 +138,9 @@ export function normalizeMarketOverrides(parsed, { filePath = "markets.overrides
       override.minLiquidity = entry.minLiquidity;
     }
     if (entry.suddenDrainMultiplier !== undefined) {
-      const raw = entry.suddenDrainMultiplier;
-      const numeric = typeof raw === "number"
-        || (typeof raw === "string" && raw.trim() !== "");
-      const multiplier = Number(raw);
-      if (!numeric || !Number.isFinite(multiplier) || multiplier < 1) {
-        throw overridesError(filePath, `markets[${index}].suddenDrainMultiplier phải >= 1.`);
+      const multiplier = parseSuddenDrainMultiplier(entry.suddenDrainMultiplier);
+      if (multiplier == null) {
+        throw overridesError(filePath, `markets[${index}].suddenDrainMultiplier phải là số >= 1.`);
       }
       override.suddenDrainMultiplier = multiplier;
     }

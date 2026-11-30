@@ -13,6 +13,12 @@ export const DEFAULT_MANUAL_MARKETS_FILE = "./config/markets.json";
 export const DEFAULT_AUTO_MARKETS_FILE = "./data/markets.auto.json";
 export const DEFAULT_MARKETS_OVERRIDES_FILE = "./config/markets.overrides.json";
 
+/** Resolve the optional override path (empty/whitespace uses the default). */
+function readOverridesFor(overridesFile, readOverrides) {
+  const overridesPath = overridesFile?.trim() || DEFAULT_MARKETS_OVERRIDES_FILE;
+  return { overridesPath, overrides: readOverrides(overridesPath) };
+}
+
 /**
  * Resolve a configured markets path against the application directory while
  * treating an empty/whitespace env value as "use the default". Without this,
@@ -428,11 +434,10 @@ export async function discoverAndWriteMarkets({
 } = {}) {
   const manualPath = marketsFile?.trim() || DEFAULT_MANUAL_MARKETS_FILE;
   const autoPath = autoMarketsFile?.trim() || DEFAULT_AUTO_MARKETS_FILE;
-  const overridesPath = overridesFile?.trim() || null;
-  const overrides = overridesPath ? readOverrides(overridesPath) : new Map();
+  const { overridesPath, overrides } = readOverridesFor(overridesFile, readOverrides);
   if (overrides.size > 0) {
     logger.log(
-      `[markets] override: ${overrides.size} market(s) từ ${overridesPath} (áp dụng lúc resolve)`,
+      `[markets] override: ${overrides.size} entry(ies) từ ${overridesPath} (áp dụng lúc resolve)`,
     );
   }
 
@@ -512,8 +517,7 @@ export async function resolveMarkets({
 } = {}) {
   const manualPath = marketsFile?.trim() || DEFAULT_MANUAL_MARKETS_FILE;
   const autoPath = autoMarketsFile?.trim() || DEFAULT_AUTO_MARKETS_FILE;
-  const overridesPath = overridesFile?.trim() || null;
-  const overrides = overridesPath ? readOverrides(overridesPath) : new Map();
+  const { overridesPath, overrides } = readOverridesFor(overridesFile, readOverrides);
 
   const withOverrides = (markets) => {
     const result = applyMarketOverrides(markets, overrides);
