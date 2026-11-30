@@ -36,15 +36,6 @@ describe("multi-market configuration", () => {
     ]);
   });
 
-  it("normalizeMarkets: từ chối boolean/array cho multiplier", () => {
-    for (const value of [true, false, [2], { value: 2 }]) {
-      expect(() => normalizeMarkets({
-        version: 1,
-        markets: [{ id: ID_A, minLiquidity: "1", suddenDrainMultiplier: value }],
-      })).toThrow(/suddenDrainMultiplier/);
-    }
-  });
-
   it("enforces the 1–9 market limit and shares configured-market validation", () => {
     const nine = Array.from({ length: 9 }, (_, index) => ({
       id: `0x${index.toString(16).padStart(2, "0").repeat(32)}`,

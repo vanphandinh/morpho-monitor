@@ -422,6 +422,28 @@ describe("auto file persistence", () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it("discoverAndWriteMarkets: override hợp lệ vẫn ghi raw auto markets", async () => {
+    const writeFile = vi.fn(async () => {});
+    const result = await discoverAndWriteMarkets({
+      marketsFile: "manual.json",
+      autoMarketsFile: "auto.json",
+      overridesFile: "overrides.json",
+      readOverrides: () => new Map([[ID_A, { suddenDrainMultiplier: 3 }]]),
+      fileExists: () => false,
+      discovery: async () => MARKETS,
+      writeFile,
+      lenderAddress: LENDER,
+      chainId: 1,
+      morphoBlueAddress: MORPHO,
+      canonicalMorphoBlueAddress: MORPHO,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    expect(result).toEqual({ mode: "auto", markets: MARKETS });
+    expect(writeFile).toHaveBeenCalledWith(expect.objectContaining({ markets: MARKETS }));
+    expect(writeFile.mock.calls[0][0].markets[0].suddenDrainMultiplier).toBe(2);
+  });
+
   it("discoverAndWriteMarkets: không truyền overridesFile → đọc default path", async () => {
     const readOverrides = vi.fn(() => new Map());
     const result = await discoverAndWriteMarkets({

@@ -36,7 +36,10 @@ export function preflightMarketsFile(filePath) {
   throw err;
 }
 
-/** Parse a finite multiplier >= 1; reject booleans/arrays/objects. */
+/**
+ * Strict parser for the new override schema. The legacy markets.json
+ * normalizer keeps its historical Number() coercion for backward compatibility.
+ */
 function parseSuddenDrainMultiplier(raw) {
   const numeric = typeof raw === "number"
     || (typeof raw === "string" && raw.trim() !== "");
@@ -68,15 +71,14 @@ export function normalizeMarkets(parsed, { label = "markets.json" } = {}) {
     if (typeof market.minLiquidity !== "string" || !/^\d+(?:\.\d+)?$/.test(market.minLiquidity)) {
       throw new Error(`markets[${index}].minLiquidity must be a non-negative decimal string`);
     }
-    const rawMultiplier = market.suddenDrainMultiplier;
-    const multiplier = rawMultiplier == null ? null : parseSuddenDrainMultiplier(rawMultiplier);
-    if (rawMultiplier != null && multiplier == null) {
-      throw new Error(`markets[${index}].suddenDrainMultiplier must be a number >= 1`);
+    const multiplier = market.suddenDrainMultiplier;
+    if (multiplier != null && (!Number.isFinite(Number(multiplier)) || Number(multiplier) < 1)) {
+      throw new Error(`markets[${index}].suddenDrainMultiplier must be at least 1`);
     }
     return {
       id,
       minLiquidity: market.minLiquidity,
-      suddenDrainMultiplier: multiplier ?? 2,
+      suddenDrainMultiplier: multiplier == null ? 2 : Number(multiplier),
     };
   });
 }
