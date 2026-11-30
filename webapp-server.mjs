@@ -18,6 +18,7 @@ import {
   WEBAPP_PORT,
   PRESIGNED_FILE,
   MARKETS_FILE,
+  MARKETS_OVERRIDES_FILE,
   USE_SSL,
   SSL_CERT_PATH,
   SSL_KEY_PATH,
@@ -34,6 +35,7 @@ import { addGlobalErrorHandlers } from "./rpc-client.mjs";
 import {
   DEFAULT_AUTO_MARKETS_FILE,
   DEFAULT_MANUAL_MARKETS_FILE,
+  DEFAULT_MARKETS_OVERRIDES_FILE,
   resolveMarkets,
   resolveMarketsFilePath,
 } from "./market-discovery.mjs";
@@ -62,6 +64,7 @@ const PRESIGNED_PATH = path.join(__dirname, PRESIGNED_FILE);
 const configuredMarkets = await resolveMarkets({
   marketsFile: resolveMarketsFilePath(__dirname, MARKETS_FILE, DEFAULT_MANUAL_MARKETS_FILE),
   autoMarketsFile: resolveMarketsFilePath(__dirname, AUTO_MARKETS_FILE, DEFAULT_AUTO_MARKETS_FILE),
+  overridesFile: resolveMarketsFilePath(__dirname, MARKETS_OVERRIDES_FILE, DEFAULT_MARKETS_OVERRIDES_FILE),
   lenderAddress: LENDER_ADDRESS,
   chainId: CHAIN_ID,
   morphoBlueAddress: MORPHO_BLUE_ADDRESS,

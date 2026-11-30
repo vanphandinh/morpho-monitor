@@ -6,4 +6,7 @@ node_modules
 __tests__
 vitest.config.mjs
 config/markets.json
+config/markets.*.json
+!config/markets.example.json
+!config/markets.*.example.json
 *.md

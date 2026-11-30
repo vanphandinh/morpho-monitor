@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { AUTO_MARKETS_CONFIG, AUTO_MARKETS_FILE, CHAIN, CHAIN_ID, CHAIN_NAME, LENDER_ADDRESS, MORPHO_BLUE_ADDRESS, RPC_URLS, WSS_URLS, WSS_DEBOUNCE_MS, MONITOR_INTERVAL_MS, NOTIFICATION_COOLDOWN_MS, MAX_NOTIFICATIONS_PER_DAY, NTFY_SERVER, NTFY_TOPIC, WEBAPP_URL, PRESIGNED_FILE, PRESIGN_EXPIRED_RETENTION_MINUTES, MARKETS_FILE, VOIP_SECRET_KEY, formatTokenAmount, wadToPercent } from "./shared.mjs";
+import { AUTO_MARKETS_CONFIG, AUTO_MARKETS_FILE, CHAIN, CHAIN_ID, CHAIN_NAME, LENDER_ADDRESS, MORPHO_BLUE_ADDRESS, RPC_URLS, WSS_URLS, WSS_DEBOUNCE_MS, MONITOR_INTERVAL_MS, NOTIFICATION_COOLDOWN_MS, MAX_NOTIFICATIONS_PER_DAY, NTFY_SERVER, NTFY_TOPIC, WEBAPP_URL, PRESIGNED_FILE, PRESIGN_EXPIRED_RETENTION_MINUTES, MARKETS_FILE, MARKETS_OVERRIDES_FILE, VOIP_SECRET_KEY, formatTokenAmount, wadToPercent } from "./shared.mjs";
 import { shouldNotify, computeDrainThreshold, shouldBroadcastPresigned } from "./monitor-rules.mjs";
 import { createChainBoundPublicClient, addGlobalErrorHandlers } from "./rpc-client.mjs";
 import { resolveMarkets } from "./market-discovery.mjs";
@@ -284,6 +284,7 @@ async function main() {
   const markets = await resolveMarkets({
     marketsFile: MARKETS_FILE,
     autoMarketsFile: AUTO_MARKETS_FILE,
+    overridesFile: MARKETS_OVERRIDES_FILE,
     lenderAddress: LENDER_ADDRESS,
     chainId: CHAIN_ID,
     morphoBlueAddress: MORPHO_BLUE_ADDRESS,
