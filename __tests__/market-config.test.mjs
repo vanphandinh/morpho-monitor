@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadMarkets, loadMarketsDocument, normalizeMarkets, requireConfiguredMarket, preflightMarketsFile, MARKETS_FILE_MISSING } from "../market-config.mjs";
+import {
+  loadMarkets,
+  loadMarketsDocument,
+  loadMarketOverrides,
+  applyMarketOverrides,
+  normalizeMarkets,
+  requireConfiguredMarket,
+  preflightMarketsFile,
+  MARKETS_FILE_MISSING,
+  MARKET_OVERRIDES_INVALID,
+} from "../market-config.mjs";
 import { emptyRegistry, readRegistry, updateRegistry } from "../presigned-store.mjs";
 
 const ID_A = "0x" + "11".repeat(32);
@@ -75,6 +85,52 @@ describe("multi-market configuration", () => {
     expect(() => loadMarkets("")).toThrow("MARKETS_FILE is required");
     const file = temporaryJson({ version: 1, markets: [{ id: ID_A, minLiquidity: "1" }, { id: ID_A, minLiquidity: "1" }] });
     expect(() => loadMarkets(file)).toThrow("Duplicate market id");
+  });
+});
+
+describe("per-market overrides", () => {
+  it("loadMarketOverrides: file thiếu là no-op", () => {
+    const missing = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "morpho-ov-")), "missing.json");
+    expect(loadMarketOverrides(missing).size).toBe(0);
+  });
+
+  it("loadMarketOverrides: chỉ giữ field có mặt, id lowercase", () => {
+    const file = temporaryJson({
+      version: 1,
+      markets: [{ id: `0x${"11".repeat(32).toUpperCase()}`, suddenDrainMultiplier: 3 }],
+    });
+    expect(loadMarketOverrides(file).get(ID_A)).toEqual({ suddenDrainMultiplier: 3 });
+  });
+
+  it("applyMarketOverrides: merge partial, báo unmatched", () => {
+    const markets = [{ id: ID_A, minLiquidity: "100", suddenDrainMultiplier: 2 }];
+    const result = applyMarketOverrides(markets, new Map([
+      [ID_A, { suddenDrainMultiplier: 3 }],
+      [ID_B, { minLiquidity: "50" }],
+    ]));
+    expect(result.markets).toEqual([{ id: ID_A, minLiquidity: "100", suddenDrainMultiplier: 3 }]);
+    expect(result.applied).toEqual([ID_A]);
+    expect(result.unmatched).toEqual([ID_B]);
+    expect(markets[0].suddenDrainMultiplier).toBe(2); // không mutate input
+  });
+
+  it("file override sai schema → MARKET_OVERRIDES_INVALID", () => {
+    const cases = [
+      { version: 2, markets: [] },
+      { version: 1, markets: {} },
+      { version: 1, markets: [{ id: ID_A }] },
+      { version: 1, markets: [{ id: ID_A, suddenDrainMultiplier: 0 }] },
+      { version: 1, markets: [{ id: ID_A, minLiquidity: 100 }] },
+      { version: 1, markets: [{ id: ID_A, suddenDrainMultipiler: 3 }] },
+      { version: 1, markets: [{ id: ID_A, suddenDrainMultiplier: 3 }, { id: ID_A, suddenDrainMultiplier: 4 }] },
+    ];
+    for (const doc of cases) {
+      const file = temporaryJson(doc);
+      const err = (() => { try { loadMarketOverrides(file); } catch (e) { return e; } })();
+      expect(err?.code).toBe(MARKET_OVERRIDES_INVALID);
+      expect(err.message).toContain(file);
+      expect(err.message).toContain("markets.overrides.example.json");
+    }
   });
 });
 

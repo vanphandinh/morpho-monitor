@@ -72,6 +72,124 @@ export function normalizeMarkets(parsed, { label = "markets.json" } = {}) {
   });
 }
 
+/** Error code: the optional per-market override file is malformed. */
+export const MARKET_OVERRIDES_INVALID = "MARKET_OVERRIDES_INVALID";
+
+const OVERRIDE_FIELDS = new Set(["minLiquidity", "suddenDrainMultiplier"]);
+
+function overridesError(filePath, detail) {
+  const err = new Error(
+    `❌ File override market không hợp lệ: ${filePath}\n` +
+    `   ${detail}\n` +
+    "   → Sửa file hoặc xóa nó; mẫu: config/markets.overrides.example.json",
+  );
+  err.code = MARKET_OVERRIDES_INVALID;
+  err.filePath = filePath;
+  return err;
+}
+
+/**
+ * Validate a partial per-market override document. Unlike `normalizeMarkets`
+ * every field is optional: omitted fields keep the value from the source
+ * (manual file, auto file or in-memory discovery). The returned Map is keyed
+ * by lowercase market id.
+ */
+export function normalizeMarketOverrides(parsed, { filePath = "markets.overrides.json" } = {}) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+    || parsed.version !== 1 || !Array.isArray(parsed.markets)) {
+    throw overridesError(filePath, 'Phải có dạng { "version": 1, "markets": [...] }.');
+  }
+
+  const ids = new Set();
+  const overrides = new Map();
+
+  for (const [index, entry] of parsed.markets.entries()) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw overridesError(filePath, `markets[${index}] phải là object.`);
+    }
+    if (typeof entry.id !== "string" || !MARKET_ID_RE.test(entry.id)) {
+      throw overridesError(filePath, `markets[${index}].id phải là market id 32-byte hex.`);
+    }
+
+    const id = entry.id.toLowerCase();
+    if (ids.has(id)) throw overridesError(filePath, `Market id bị lặp: ${entry.id}`);
+    ids.add(id);
+
+    const unknownFields = Object.keys(entry)
+      .filter((key) => key !== "id" && !OVERRIDE_FIELDS.has(key));
+    if (unknownFields.length > 0) {
+      throw overridesError(filePath, `markets[${index}] có field lạ: ${unknownFields.join(", ")}.`);
+    }
+
+    const override = {};
+    if (entry.minLiquidity !== undefined) {
+      if (typeof entry.minLiquidity !== "string" || !/^\d+(?:\.\d+)?$/.test(entry.minLiquidity)) {
+        throw overridesError(filePath, `markets[${index}].minLiquidity phải là chuỗi số không âm.`);
+      }
+      override.minLiquidity = entry.minLiquidity;
+    }
+    if (entry.suddenDrainMultiplier !== undefined) {
+      const multiplier = Number(entry.suddenDrainMultiplier);
+      if (!Number.isFinite(multiplier) || multiplier < 1) {
+        throw overridesError(filePath, `markets[${index}].suddenDrainMultiplier phải >= 1.`);
+      }
+      override.suddenDrainMultiplier = multiplier;
+    }
+    if (Object.keys(override).length === 0) {
+      throw overridesError(
+        filePath,
+        `markets[${index}] phải có ít nhất minLiquidity hoặc suddenDrainMultiplier.`,
+      );
+    }
+
+    overrides.set(id, override);
+  }
+
+  return overrides;
+}
+
+/**
+ * Read the optional override file. A missing file is a normal no-op; a file
+ * that exists but cannot be read/parsed is a startup error (fail-fast beats
+ * monitoring with silently wrong thresholds).
+ */
+export function loadMarketOverrides(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return new Map();
+
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (err) {
+    throw overridesError(filePath, `Không đọc/parse được JSON: ${err.message}`);
+  }
+
+  return normalizeMarketOverrides(parsed, { filePath });
+}
+
+/**
+ * Merge partial overrides into a normalized market list without mutating the
+ * input. `unmatched` reports ids that are no longer in the source market set
+ * (for example after a supply position closed); callers warn and continue.
+ */
+export function applyMarketOverrides(markets, overrides) {
+  if (!(overrides instanceof Map) || overrides.size === 0) {
+    return { markets, applied: [], unmatched: [] };
+  }
+
+  const applied = [];
+  const merged = markets.map((market) => {
+    const override = overrides.get(market.id);
+    if (!override) return market;
+    applied.push(market.id);
+    return { ...market, ...override };
+  });
+
+  const present = new Set(markets.map((market) => market.id));
+  const unmatched = [...overrides.keys()].filter((id) => !present.has(id));
+
+  return { markets: merged, applied, unmatched };
+}
+
 /**
  * Load a markets document and keep its top-level metadata (for example the
  * auto-discovery marker) alongside the normalized market list.
