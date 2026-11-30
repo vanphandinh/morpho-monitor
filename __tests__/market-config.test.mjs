@@ -114,6 +114,11 @@ describe("per-market overrides", () => {
     expect(markets[0].suddenDrainMultiplier).toBe(2); // không mutate input
   });
 
+  it("config/markets.overrides.example.json là mẫu hợp lệ", () => {
+    const example = path.join(process.cwd(), "config", "markets.overrides.example.json");
+    expect(loadMarketOverrides(example).size).toBe(1);
+  });
+
   it("file override sai schema → MARKET_OVERRIDES_INVALID", () => {
     const cases = [
       { version: 2, markets: [] },

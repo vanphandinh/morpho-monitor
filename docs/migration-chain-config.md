@@ -238,6 +238,16 @@ khi đổi ngưỡng):
 }
 ```
 
+Muốn giữ auto-discovery nhưng chỉnh riêng một market, tạo
+`config/markets.overrides.json` (cùng schema, chỉ cần `id` + field muốn đổi):
+
+```json
+{ "version": 1, "markets": [ { "id": "0x...64-hex...", "suddenDrainMultiplier": 3 } ] }
+```
+
+Override thắng cả file thủ công lẫn file auto; field không có lấy từ nguồn gốc.
+File thiếu = không override; file hỏng = container fail-fast. Restart để áp dụng.
+
 Thêm/sửa tối thiểu cho deployment Ethereum:
 
 ```dotenv

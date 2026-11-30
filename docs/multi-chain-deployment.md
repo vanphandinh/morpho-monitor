@@ -60,6 +60,8 @@ cp config/markets.example.json config/markets.json
 #    CÁCH B — auto: bỏ trống config/markets.json. Entrypoint dò market đang có
 #    vị thế supply của LENDER_ADDRESS trên CHAIN_ID và ghi
 #    data/markets.auto.json (volume data riêng của clone). Restart để refresh.
+#    Muốn giữ auto nhưng chỉnh riêng 1 market: tạo config/markets.overrides.json
+#    (id + field muốn đổi); override thắng auto, không cần tắt discovery.
 #    Không dùng chung volume data giữa các clone. config/ vẫn read-only;
 #    chỉ volume data/ cần writable.
 #    Vận hành:
