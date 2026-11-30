@@ -401,10 +401,15 @@ export async function writeAutoMarketsFile({
  * persist the auto file. A transport failure may fall back to the previous
  * auto file; every other failure (0 markets, >9, input, chain mismatch)
  * propagates so the container stops instead of silently narrowing coverage.
+ *
+ * The optional per-market override file is validated here so the pre-start
+ * entrypoint fails fast, but it is NOT merged into the auto file: the file
+ * stays a raw discovery snapshot and `resolveMarkets()` applies overrides.
  */
 export async function discoverAndWriteMarkets({
   marketsFile,
   autoMarketsFile,
+  overridesFile,
   lenderAddress,
   chainId,
   morphoBlueAddress,
@@ -415,6 +420,7 @@ export async function discoverAndWriteMarkets({
   timeoutMs = 10_000,
   fileExists = fs.existsSync,
   readDocument = loadMarketsDocument,
+  readOverrides = loadMarketOverrides,
   discovery = discoverMarkets,
   writeFile = writeAutoMarketsFile,
   logger = console,
@@ -422,6 +428,13 @@ export async function discoverAndWriteMarkets({
 } = {}) {
   const manualPath = marketsFile?.trim() || DEFAULT_MANUAL_MARKETS_FILE;
   const autoPath = autoMarketsFile?.trim() || DEFAULT_AUTO_MARKETS_FILE;
+  const overridesPath = overridesFile?.trim() || DEFAULT_MARKETS_OVERRIDES_FILE;
+  const overrides = readOverrides(overridesPath);
+  if (overrides.size > 0) {
+    logger.log(
+      `[markets] override: ${overrides.size} market(s) từ ${overridesPath} (áp dụng lúc resolve)`,
+    );
+  }
 
   if (fileExists(manualPath)) {
     const { markets } = readDocument(manualPath);

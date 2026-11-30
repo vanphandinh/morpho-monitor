@@ -292,6 +292,7 @@ describe("auto file persistence", () => {
           LENDER_ADDRESS: LENDER,
           MARKETS_FILE: path.join(dir, "missing-manual.json"),
           AUTO_MARKETS_FILE: autoFile,
+          MARKETS_OVERRIDES_FILE: path.join(dir, "missing-overrides.json"),
           MORPHO_API_URL: `http://127.0.0.1:${port}`,
           MORPHO_API_TIMEOUT_MS: "2000",
           AUTO_MIN_LIQUIDITY: "10000",
@@ -319,6 +320,7 @@ describe("auto file persistence", () => {
         LENDER_ADDRESS: LENDER,
         MARKETS_FILE: path.join(dir, "missing-manual.json"),
         AUTO_MARKETS_FILE: path.join(dir, "markets.auto.json"),
+        MARKETS_OVERRIDES_FILE: path.join(dir, "missing-overrides.json"),
         MORPHO_API_URL: "http://127.0.0.1:9",
         MORPHO_API_TIMEOUT_MS: "200",
         AUTO_MIN_LIQUIDITY: "10000",
@@ -330,6 +332,30 @@ describe("auto file persistence", () => {
     expect(error.code).toBe(1);
     expect(error.stderr).toContain("Lỗi auto-discovery");
   }, 15_000);
+
+  it("CLI discover-markets: override hỏng → exit 1", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "morpho-cli-ov-"));
+    const bad = path.join(dir, "markets.overrides.json");
+    fs.writeFileSync(bad, "{}");
+    const error = await execFileAsync(process.execPath, ["discover-markets.mjs"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        CHAIN_ID: "1",
+        CHAIN_CONFIG_FILE: path.join(process.cwd(), "config", "chains.json"),
+        LENDER_ADDRESS: LENDER,
+        MARKETS_FILE: path.join(dir, "missing-manual.json"),
+        AUTO_MARKETS_FILE: path.join(dir, "markets.auto.json"),
+        MARKETS_OVERRIDES_FILE: bad,
+        MORPHO_API_URL: "http://127.0.0.1:9",
+        MORPHO_API_TIMEOUT_MS: "200",
+        MORPHO_BLUE_ADDRESS: "",
+      },
+    }).catch((err) => err);
+
+    expect(error.code).toBe(1);
+    expect(error.stderr).toContain("File override market không hợp lệ");
+  });
 
   it("file thủ công → không gọi discovery, không ghi", async () => {
     const discovery = vi.fn();
@@ -369,6 +395,25 @@ describe("auto file persistence", () => {
       filePath: "auto.json",
       markets: MARKETS,
     }));
+  });
+
+  it("discoverAndWriteMarkets: override hỏng → reject trước discovery", async () => {
+    const discovery = vi.fn();
+    const writeFile = vi.fn();
+    const err = await discoverAndWriteMarkets({
+      marketsFile: "manual.json",
+      autoMarketsFile: "auto.json",
+      overridesFile: "overrides.json",
+      readOverrides: () => { throw Object.assign(new Error("bad"), { code: "MARKET_OVERRIDES_INVALID" }); },
+      fileExists: () => false,
+      discovery, writeFile,
+      lenderAddress: LENDER, chainId: 1,
+      morphoBlueAddress: MORPHO, canonicalMorphoBlueAddress: MORPHO,
+    }).catch((e) => e);
+
+    expect(err.code).toBe("MARKET_OVERRIDES_INVALID");
+    expect(discovery).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
   });
 
   it("lỗi tạm thời + đã có file auto → dùng file cũ, warning", async () => {
@@ -537,6 +582,17 @@ describe("wiring", () => {
     expect(pkg.scripts["markets:discover"]).toBe("node --env-file=.env discover-markets.mjs");
     const shared = fs.readFileSync(new URL("../shared.mjs", import.meta.url), "utf8");
     expect(shared).toContain('env("AUTO_MARKETS_FILE", "./data/markets.auto.json")');
+    expect(shared).toContain('env("MARKETS_OVERRIDES_FILE", "./config/markets.overrides.json")');
+  });
+
+  it("mọi entrypoint truyền overridesFile", () => {
+    for (const name of ["index.mjs", "monitor.mjs", "webapp-server.mjs", "proxy-rpc.mjs"]) {
+      const src = fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+      expect(src).toContain("overridesFile");
+      expect(src).toContain("MARKETS_OVERRIDES_FILE");
+    }
+    const discover = fs.readFileSync(new URL("../discover-markets.mjs", import.meta.url), "utf8");
+    expect(discover).toContain("overridesFile: MARKETS_OVERRIDES_FILE");
   });
 
   it("cả 4 entry point dùng resolveMarkets, không gọi loadMarkets trực tiếp", () => {

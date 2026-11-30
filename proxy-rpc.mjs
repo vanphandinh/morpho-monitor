@@ -22,6 +22,7 @@ import {
   SSL_CERT_PATH,
   SSL_KEY_PATH,
   MARKETS_FILE,
+  MARKETS_OVERRIDES_FILE,
   LENDER_ADDRESS,
   MORPHO_BLUE_ADDRESS,
   CHAIN_ID,
@@ -61,6 +62,7 @@ try {
 const configuredMarkets = await resolveMarkets({
   marketsFile: MARKETS_FILE,
   autoMarketsFile: AUTO_MARKETS_FILE,
+  overridesFile: MARKETS_OVERRIDES_FILE,
   lenderAddress: LENDER_ADDRESS,
   chainId: CHAIN_ID,
   morphoBlueAddress: MORPHO_BLUE_ADDRESS,

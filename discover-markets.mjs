@@ -13,6 +13,7 @@ import {
   CHAIN_ID,
   LENDER_ADDRESS,
   MARKETS_FILE,
+  MARKETS_OVERRIDES_FILE,
   MORPHO_BLUE_ADDRESS,
 } from "./shared.mjs";
 import { discoverAndWriteMarkets } from "./market-discovery.mjs";
@@ -21,6 +22,7 @@ async function main() {
   const result = await discoverAndWriteMarkets({
     marketsFile: MARKETS_FILE,
     autoMarketsFile: AUTO_MARKETS_FILE,
+    overridesFile: MARKETS_OVERRIDES_FILE,
     lenderAddress: LENDER_ADDRESS,
     chainId: CHAIN_ID,
     morphoBlueAddress: MORPHO_BLUE_ADDRESS,

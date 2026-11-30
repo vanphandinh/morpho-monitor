@@ -1,4 +1,4 @@
-import { AUTO_MARKETS_CONFIG, AUTO_MARKETS_FILE, CHAIN, CHAIN_ID, CHAIN_NAME, LENDER_ADDRESS, MORPHO_BLUE_ADDRESS, RPC_URLS, MARKETS_FILE, formatTokenAmount, wadToPercent } from "./shared.mjs";
+import { AUTO_MARKETS_CONFIG, AUTO_MARKETS_FILE, CHAIN, CHAIN_ID, CHAIN_NAME, LENDER_ADDRESS, MORPHO_BLUE_ADDRESS, RPC_URLS, MARKETS_FILE, MARKETS_OVERRIDES_FILE, formatTokenAmount, wadToPercent } from "./shared.mjs";
 import { createChainBoundPublicClient } from "./rpc-client.mjs";
 import { resolveMarkets } from "./market-discovery.mjs";
 import { createMarketReader } from "./market-reader.mjs";
@@ -7,6 +7,7 @@ async function main() {
   const markets = await resolveMarkets({
     marketsFile: MARKETS_FILE,
     autoMarketsFile: AUTO_MARKETS_FILE,
+    overridesFile: MARKETS_OVERRIDES_FILE,
     lenderAddress: LENDER_ADDRESS,
     chainId: CHAIN_ID,
     morphoBlueAddress: MORPHO_BLUE_ADDRESS,

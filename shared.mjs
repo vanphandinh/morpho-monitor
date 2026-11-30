@@ -117,6 +117,9 @@ export const LENDER_ADDRESS = env("LENDER_ADDRESS",
 // Manual config/markets.json always wins; otherwise the pre-start entrypoint
 // refreshes data/markets.auto.json from the Morpho REST API.
 export const AUTO_MARKETS_FILE = env("AUTO_MARKETS_FILE", "./data/markets.auto.json");
+// File override per-market (tùy chọn). Áp dụng SAU manual/auto; config/ là
+// read-only nên app chỉ đọc, không ghi.
+export const MARKETS_OVERRIDES_FILE = env("MARKETS_OVERRIDES_FILE", "./config/markets.overrides.json");
 export const MORPHO_API_URL = env("MORPHO_API_URL", "https://api.morpho.org");
 export const MORPHO_API_TIMEOUT_MS = envNum("MORPHO_API_TIMEOUT_MS", 10_000);
 export const AUTO_MIN_LIQUIDITY = env("AUTO_MIN_LIQUIDITY", "10000");
