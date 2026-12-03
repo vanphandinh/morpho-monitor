@@ -375,9 +375,11 @@ curl -s http://127.0.0.1:8545/ \
 Kiểm tra webapp và đọc market/position qua code mới:
 
 ```bash
-curl -s http://127.0.0.1:3000/ | grep -o 'window.MORPHO_CONFIG=' | head -1
-curl -s http://127.0.0.1:3000/ | grep -o '"chainId":[0-9]*' | head -1
-# (đổi 3000 nếu WEBAPP_PORT khác)
+# Compose mới: webapp không publish 3000; đi qua nginx 443.
+curl -sk https://cypherpunk.chainno.de/ | grep -o 'window.MORPHO_CONFIG=' | head -1
+curl -sk https://cypherpunk.chainno.de/ | grep -o '"chainId":[0-9]*' | head -1
+# Ngoại lệ deployment cũ/local chạy webapp trực tiếp, không qua nginx:
+# curl -s http://127.0.0.1:3000/ | grep -o 'window.MORPHO_CONFIG=' | head -1
 # → "chainId":1
 
 docker compose run --rm --no-deps --entrypoint node morpho \

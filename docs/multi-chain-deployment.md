@@ -266,7 +266,7 @@ tối thiểu cho ETH:
 CHAIN_ID=1
 CHAIN_CONFIG_FILE=./config/chains.json
 MORPHO_BLUE_ADDRESS=      # bỏ trống, lấy từ chains.json
-WEBAPP_PORT=3000          # nginx proxy tới; không còn publish 443/3000
+WEBAPP_PORT=3000          # chỉ nội bộ; nginx publish 443, webapp không publish
 WEBAPP_SSL=0
 ```
 
