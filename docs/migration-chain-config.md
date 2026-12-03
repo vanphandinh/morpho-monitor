@@ -121,8 +121,9 @@ set -euo pipefail
 cd /srv/morpho-monitor
 
 # Giữ đúng project name cũ để không tạo volume rỗng.
-# Xem tên bằng `docker compose ls`; deployment cũ dùng -p morpho: đổi thành morpho.
-PROJECT_NAME=morpho-monitor
+# Xem tên bằng `docker compose ls`: deployment cũ thường là `morpho`,
+# deployment mới là `morpho-monitor`. Không đoán thay bạn:
+PROJECT_NAME="${PROJECT_NAME:?đặt PROJECT_NAME đúng theo docker compose ls}"
 export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
 # Biến này chỉ sống trong shell hiện tại; mở shell mới thì export lại.
 
@@ -291,7 +292,7 @@ Kiểm tra tiếp các biến sau:
 - `PROXY_RPC_URL`: chỉ set nếu proxy ở host/port khác; nếu không, để trống để
   derive từ `WEBAPP_URL` + `PROXY_PORT`.
 - `INTERNAL_AUTH_SECRET`: phải có khi bind public (webapp fail-fast nếu trống).
-  Migrate từ `WEBAPP_PASSWORD` bằng `scripts/migrate-auth-secret.sh <env-file>`;
+  Migrate từ `WEBAPP_PASSWORD` bằng `sh scripts/migrate-auth-secret.sh <env-file>`;
   thêm `--remove-legacy` sau rollback window (script không in giá trị).
 - `MARKETS_FILE`: tùy chọn. Nếu file tồn tại, đó là allow-list thủ công (1-9 market) và auto tắt. Nếu không tồn tại, entrypoint tự dò market đang có vị thế supply của `LENDER_ADDRESS` trên `CHAIN_ID` và ghi `data/markets.auto.json`; restart để refresh. `MARKETS_OVERRIDES_FILE` (mặc định `./config/markets.overrides.json`) là file override per-market tùy chọn, áp dụng sau manual/auto. Đổi `LENDER_ADDRESS` hoặc `CHAIN_ID` thì xóa `data/markets.auto.json` trước khi restart (file auto bị ràng buộc chain/Morpho/lender). `data/presigned.json` thì không cần xóa khi đổi lender: registry tự scope nonce/bundle theo `bundle.lenderAddress`; chỉ xóa nếu file quá cũ không có `lenderAddress` và còn watermark không rõ chủ.
 - `CONTAINER_NAME`: giữ `morpho` nếu chỉ có một deployment; đặt tên khác nếu

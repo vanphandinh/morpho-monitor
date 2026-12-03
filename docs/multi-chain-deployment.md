@@ -129,7 +129,7 @@ Quy tắc:
 - `WEBAPP_PASSWORD` là alias deprecated trong một release. Nếu
   `INTERNAL_AUTH_SECRET=""` trong khi `WEBAPP_PASSWORD` vẫn set khác rỗng,
   startup fail-fast thay vì âm thầm dùng alias.
-- Migrate tên secret cũ: chạy `scripts/migrate-auth-secret.sh <env-file>`;
+- Migrate tên secret cũ: chạy `sh scripts/migrate-auth-secret.sh <env-file>`;
   thêm `--remove-legacy` sau rollback window. Script không in giá trị secret.
 - `PRESIGNED_FILE` mặc định `./data/presigned.json`; mỗi container có volume
   `/app/data` riêng nên không cần đổi path. Tuyệt đối không mount chung volume.

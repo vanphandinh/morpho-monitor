@@ -121,7 +121,7 @@ tất cả HTTP: rpc-client.mjs (circuit breaker + round-robin RPC transport)
 - **Webapp ↔ Browser:** Wallet signature challenge-response → HMAC-SHA256 session token (Bearer). Self-verifiable by both webapp and proxy since they share `INTERNAL_AUTH_SECRET` as HMAC secret.
 - **Proxy ↔ Webapp (internal):** HTTP Basic Auth with `INTERNAL_AUTH_SECRET`. Both use `verifyToken()` and `checkInternalSecret()` from shared.mjs.
 - **Dev mode:** When `INTERNAL_AUTH_SECRET` is empty, all auth is bypassed.
-- **Legacy alias:** `WEBAPP_PASSWORD` is accepted for one release with a deprecation warning; setting both names to different values fails fast at startup.
+- **Legacy alias:** `WEBAPP_PASSWORD` is accepted for one release with a deprecation warning; setting both names to different values fails fast at startup. An empty `WEBAPP_PASSWORD=` is treated as absent, not as a conflicting value.
 
 ### Circuit breaker (rpc-client.mjs)
 - CLOSED → OPEN after 3 consecutive failures (or 1 rate-limit/HTTP 429)
