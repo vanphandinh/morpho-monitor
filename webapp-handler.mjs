@@ -10,7 +10,7 @@ import {
   MORPHO_BLUE_ADDRESS,
   CHAIN_ID,
   PROXY_RPC_URL,
-  WEBAPP_PASSWORD,
+  INTERNAL_AUTH_SECRET,
   MAX_BODY_BYTES,
   SESSION_EXPIRY_MS,
   CHALLENGE_EXPIRY_MS,
@@ -116,7 +116,7 @@ function sanitizePendingBundle(input) {
  *   khi danh sách RPC verified thay đổi giữa chừng (lớp hybrid, 2026-09-27).
  *   Truyền string vẫn hoạt động như cũ (test cũ không đổi).
  * @param {string} [deps.proxyUrl] - proxy base URL for /api/bundle relay
- * @param {string} [deps.proxyPassword] - internal secret for proxy relay
+ * @param {string} [deps.internalAuthSecret] - internal secret for proxy relay
  * @param {typeof fetch} [deps.fetchImpl] - injectable fetch for proxy relay
  */
 export function createRequestHandler({
@@ -137,7 +137,7 @@ export function createRequestHandler({
   // ở trên vẫn được nhận để tương thích handler/test cũ.
   scripts = null,
   proxyUrl = PROXY_RPC_URL.replace(/\/+$/, ""),
-  proxyPassword = WEBAPP_PASSWORD,
+  internalAuthSecret = INTERNAL_AUTH_SECRET,
   fetchImpl = fetch,
 } = {}) {
   const requireMarket = (marketId) => requireConfiguredMarket(markets, marketId);
@@ -329,8 +329,8 @@ export function createRequestHandler({
         return;
       }
       try {
-        const authHeader = proxyPassword
-          ? "Basic " + Buffer.from(":" + proxyPassword).toString("base64")
+        const authHeader = internalAuthSecret
+          ? "Basic " + Buffer.from(":" + internalAuthSecret).toString("base64")
           : null;
         const proxyResp = await fetchImpl(`${proxyUrl}/bundle`, {
           method: "POST",
@@ -360,8 +360,8 @@ export function createRequestHandler({
         return;
       }
       try {
-        const authHeader = proxyPassword
-          ? "Basic " + Buffer.from(":" + proxyPassword).toString("base64")
+        const authHeader = internalAuthSecret
+          ? "Basic " + Buffer.from(":" + internalAuthSecret).toString("base64")
           : null;
         const proxyResp = await fetchImpl(`${proxyUrl}/captured`, {
           headers: authHeader ? { Authorization: authHeader } : {},

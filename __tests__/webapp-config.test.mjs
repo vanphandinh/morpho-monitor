@@ -140,57 +140,57 @@ describe("webapp.html hygiene (M2)", () => {
 });
 
 describe("assertWebappAuthConfig (P1, 2026-09-24)", () => {
-  it("thiếu WEBAPP_PASSWORD mà không override → fail-fast, message có đủ 2 hướng dẫn", () => {
+  it("thiếu INTERNAL_AUTH_SECRET mà không override → fail-fast, message có đủ 2 hướng dẫn", () => {
     let err = null;
-    try { assertWebappAuthConfig({ password: "", allowInsecure: false }); } catch (e) { err = e; }
+    try { assertWebappAuthConfig({ authSecret: "", allowInsecure: false }); } catch (e) { err = e; }
     expect(err).not.toBeNull();
-    expect(err.message).toContain("WEBAPP_PASSWORD");
+    expect(err.message).toContain("INTERNAL_AUTH_SECRET");
     expect(err.message).toContain("WEBAPP_ALLOW_INSECURE=1");
   });
 
   it("WEBAPP_ALLOW_INSECURE=1 → dev mode có chủ đích, kèm cảnh báo", () => {
-    const mode = assertWebappAuthConfig({ password: "", allowInsecure: true });
+    const mode = assertWebappAuthConfig({ authSecret: "", allowInsecure: true });
     expect(mode.secure).toBe(false);
     expect(mode.warning).toMatch(/MỞ hoàn toàn/);
   });
 
-  it("có WEBAPP_PASSWORD → secure, không cảnh báo", () => {
-    expect(assertWebappAuthConfig({ password: "s3cret" })).toEqual({ secure: true, warning: null });
+  it("có INTERNAL_AUTH_SECRET → secure, không cảnh báo", () => {
+    expect(assertWebappAuthConfig({ authSecret: "s3cret" })).toEqual({ secure: true, warning: null });
   });
 });
 
 describe("assertProxyAuthConfig (R3)", () => {
-  it("loopback không cần mật khẩu (dev) — không cảnh báo, không throw", () => {
+  it("loopback không cần secret nội bộ (dev) — không cảnh báo, không throw", () => {
     for (const host of [undefined, "127.0.0.1", "localhost", "::1"]) {
-      expect(assertProxyAuthConfig({ host, password: "", allowInsecure: false })).toEqual({ secure: false, warning: null, publicBind: false });
+      expect(assertProxyAuthConfig({ host, authSecret: "", allowInsecure: false })).toEqual({ secure: false, warning: null, publicBind: false });
     }
   });
 
-  it("bind PUBLIC mà thiếu mật khẩu ⇒ fail-fast, message có hành động", () => {
+  it("bind PUBLIC mà thiếu secret nội bộ ⇒ fail-fast, message có hành động", () => {
     let err = null;
-    try { assertProxyAuthConfig({ host: "0.0.0.0", password: "", allowInsecure: false }); } catch (e) { err = e; }
+    try { assertProxyAuthConfig({ host: "0.0.0.0", authSecret: "", allowInsecure: false }); } catch (e) { err = e; }
     expect(err).not.toBeNull();
     expect(err.message).toContain("PROXY_HOST=0.0.0.0");
-    expect(err.message).toContain("WEBAPP_PASSWORD");
+    expect(err.message).toContain("INTERNAL_AUTH_SECRET");
     expect(err.message).toContain("WEBAPP_ALLOW_INSECURE=1");
     expect(err.message).toContain("127.0.0.1");
   });
 
   it("WEBAPP_ALLOW_INSECURE=1 ⇒ chạy được nhưng cảnh báo rõ /captured mở", () => {
-    const mode = assertProxyAuthConfig({ host: "0.0.0.0", password: "", allowInsecure: true });
+    const mode = assertProxyAuthConfig({ host: "0.0.0.0", authSecret: "", allowInsecure: true });
     expect(mode.secure).toBe(false);
     expect(mode.publicBind).toBe(true);
     expect(mode.warning).toContain("/captured");
   });
 
-  it("có mật khẩu + loopback ⇒ secure, im lặng", () => {
-    expect(assertProxyAuthConfig({ host: "127.0.0.1", password: "s3cret" })).toEqual({ secure: true, warning: null, publicBind: false });
+  it("có secret nội bộ + loopback ⇒ secure, im lặng", () => {
+    expect(assertProxyAuthConfig({ host: "127.0.0.1", authSecret: "s3cret" })).toEqual({ secure: true, warning: null, publicBind: false });
   });
 
-  // D3 (audit vòng 2): mật khẩu KHÔNG làm proxy kín — nhánh JSON-RPC vẫn công khai
+  // D3 (audit vòng 2): secret nội bộ KHÔNG làm proxy kín — nhánh JSON-RPC vẫn công khai
   // (ví không gửi được header Authorization). Trước đây trường hợp này im lặng.
-  it("có mật khẩu + bind public ⇒ vẫn secure nhưng CẢNH BÁO relay JSON-RPC mở (D3)", () => {
-    const mode = assertProxyAuthConfig({ host: "0.0.0.0", password: "s3cret" });
+  it("có secret nội bộ + bind public ⇒ vẫn secure nhưng CẢNH BÁO relay JSON-RPC mở (D3)", () => {
+    const mode = assertProxyAuthConfig({ host: "0.0.0.0", authSecret: "s3cret" });
     expect(mode.secure).toBe(true);
     expect(mode.publicBind).toBe(true);
     expect(typeof mode.warning).toBe("string");
@@ -201,7 +201,7 @@ describe("assertProxyAuthConfig (R3)", () => {
   });
 
   it("cảnh báo D3 nói rõ phạm vi: /bundle + /captured vẫn được bảo vệ", () => {
-    const mode = assertProxyAuthConfig({ host: "0.0.0.0", password: "s3cret" });
+    const mode = assertProxyAuthConfig({ host: "0.0.0.0", authSecret: "s3cret" });
     expect(mode.warning).toContain("/bundle");
     expect(mode.warning).toContain("/captured");
   });

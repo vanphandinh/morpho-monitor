@@ -1,7 +1,7 @@
 /**
  * Production-backed HTTP route tests for the presign webapp API.
  * Exercises the REAL createRequestHandler on a live http.Server —
- * không có bản copy route logic. Dev mode (không WEBAPP_PASSWORD) nên
+ * không có bản copy route logic. Dev mode (không INTERNAL_AUTH_SECRET) nên
  * verifyToken chấp nhận mọi request trong quá trình test.
  */
 import { describe, it, expect, afterAll } from "vitest";
@@ -451,7 +451,7 @@ describe("GET /api/captured — relay sang proxy (Bearer → Basic nội bộ)",
   it("chuyển tiếp nguyên status + JSON của proxy, kèm Basic auth nội bộ", async () => {
     const calls = [];
     await withRelay({
-      proxyPassword: "proxy-secret",
+      internalAuthSecret: "proxy-secret",
       fetchImpl: async (url, init = {}) => {
         calls.push({ url: String(url), headers: init.headers || {} });
         return {

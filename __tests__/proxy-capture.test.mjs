@@ -255,7 +255,7 @@ const httpServer = http.createServer(
     client: fakeClient,
     capturedTxs: httpCapturedTxs,
     webappUrl: "http://127.0.0.1:1",
-    webappPassword: "",
+    internalAuthSecret: "",
     logger: silentLogger,
   })
 );

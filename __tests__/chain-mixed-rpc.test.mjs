@@ -259,7 +259,7 @@ function childEnv(rpcUrls, marketsFile, overrides = {}) {
     MONITOR_INTERVAL_MS: "60000",
     NTFY_TOPIC: "mixed-chain-rpc-test",
     PRESIGNED_FILE: path.join(path.dirname(marketsFile), "presigned.json"),
-    WEBAPP_PASSWORD: "test-password",
+    INTERNAL_AUTH_SECRET: "test-password",
     PROXY_HOST: "127.0.0.1",
     ...overrides,
   };

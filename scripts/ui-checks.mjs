@@ -159,14 +159,14 @@ function writeFixture(port) {
     markets: [{ id: MARKET_ID, minLiquidity: "100", suddenDrainMultiplier: 2 }],
   }, null, 2));
 
-  // Cấu hình tối thiểu để webapp-server chạy được. `WEBAPP_PASSWORD` có mặt ⇒ đi đúng đường HMAC
+  // Cấu hình tối thiểu để webapp-server chạy được. `INTERNAL_AUTH_SECRET` có mặt ⇒ đi đúng đường HMAC
   // thật (không dùng dev mode "mọi request đều đã xác thực") và không cần WEBAPP_ALLOW_INSECURE.
   fs.writeFileSync(ENV_FILE, [
     `LENDER_ADDRESS=${LENDER_ADDRESS}`,
     `PROXY_RPC_URL=${DEAD_RPC}`,
     `PUBLIC_RPC_URLS=${DEAD_RPC}`,
     `WEBAPP_PORT=${port}`,
-    `WEBAPP_PASSWORD=${FIXTURE_PASSWORD}`,
+    `INTERNAL_AUTH_SECRET=${FIXTURE_PASSWORD}`,
     "MARKETS_FILE=./ci-fixture/markets.json",
     "MARKETS_OVERRIDES_FILE=./ci-fixture/markets.overrides.json",
     "PRESIGNED_FILE=./ci-fixture/presigned.json",
@@ -336,7 +336,7 @@ async function main() {
 
   // ⚠️ `shared.mjs` đọc env LÚC MODULE LOAD ⇒ phải set trước khi import `auth.mjs`, nếu không token
   // được ký bằng secret khác với secret của server và mọi request trả 401.
-  process.env.WEBAPP_PASSWORD = FIXTURE_PASSWORD;
+  process.env.INTERNAL_AUTH_SECRET = FIXTURE_PASSWORD;
   const { createSessionToken } = await import("../auth.mjs");
   const token = createSessionToken(LENDER_ADDRESS, 60 * 60 * 1000);
 

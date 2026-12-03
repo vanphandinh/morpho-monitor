@@ -1,12 +1,12 @@
 /**
  * Token/session auth helpers — tách khỏi shared.mjs (audit P1.4).
  *
- * Phụ thuộc DUY NHẤT vào shared config (`WEBAPP_PASSWORD`) và chỉ đọc nó LÚC GỌI,
+ * Phụ thuộc DUY NHẤT vào shared config (`INTERNAL_AUTH_SECRET`) và chỉ đọc nó LÚC GỌI,
  * không đọc ở top-level — nên `shared.mjs` không cần import ngược `auth.mjs`: không
  * có vòng import.
  */
 import crypto from "node:crypto";
-import { WEBAPP_PASSWORD } from "./shared.mjs";
+import { INTERNAL_AUTH_SECRET } from "./shared.mjs";
 
 /** Constant-time string compare (hex/utf8). Length mismatch → false. */
 export function safeEqualString(a, b) {
@@ -20,14 +20,14 @@ export function safeEqualString(a, b) {
 /**
  * Create a self-verifiable session token using HMAC-SHA256.
  * Both webapp-server and proxy-rpc can verify tokens independently
- * because they share WEBAPP_PASSWORD as the HMAC secret.
+ * because they share INTERNAL_AUTH_SECRET as the HMAC secret.
  *
  * Token format: payload.hmac
  *   payload = base64url(address:expiryTimestamp:randomHex)
- *   hmac = hex(HMAC-SHA256(payload, WEBAPP_PASSWORD))
+ *   hmac = hex(HMAC-SHA256(payload, INTERNAL_AUTH_SECRET))
  */
 export function createSessionToken(address, expiryMs) {
-  const secret = WEBAPP_PASSWORD || "dev-mode-no-secret";
+  const secret = INTERNAL_AUTH_SECRET || "dev-mode-no-secret";
   const random = crypto.randomBytes(16).toString("hex");
   const expiry = Date.now() + expiryMs;
   const payload = Buffer.from(`${address}:${expiry}:${random}`).toString("base64url");
@@ -41,7 +41,7 @@ export function createSessionToken(address, expiryMs) {
  */
 export function verifySessionToken(token) {
   if (!token) return null;
-  const secret = WEBAPP_PASSWORD || "dev-mode-no-secret";
+  const secret = INTERNAL_AUTH_SECRET || "dev-mode-no-secret";
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [payload, hmac] = parts;
@@ -62,10 +62,10 @@ export function verifySessionToken(token) {
  * Verify a Bearer token (HMAC-based, verifiable by both webapp-server and proxy-rpc).
  * Returns { address, expiresAt } or null.
  * @param {object} req - Node.js IncomingMessage
- * @param {string} [devAddress="dev"] - address returned in dev mode (no WEBAPP_PASSWORD)
+ * @param {string} [devAddress="dev"] - address returned in dev mode (no INTERNAL_AUTH_SECRET)
  */
 export function verifyToken(req, devAddress = "dev") {
-  if (!WEBAPP_PASSWORD) return { address: devAddress, expiresAt: Infinity }; // dev mode
+  if (!INTERNAL_AUTH_SECRET) return { address: devAddress, expiresAt: Infinity }; // dev mode
   const auth = req.headers["authorization"];
   if (!auth || !auth.startsWith("Bearer ")) return null;
   const token = auth.slice(7);
@@ -73,17 +73,17 @@ export function verifyToken(req, devAddress = "dev") {
 }
 
 /**
- * Check internal secret (Basic Auth with WEBAPP_PASSWORD).
+ * Check internal secret (Basic Auth with INTERNAL_AUTH_SECRET).
  * Used for webapp-server ↔ proxy internal communication.
  */
 export function checkInternalSecret(req) {
-  if (!WEBAPP_PASSWORD) return true;
+  if (!INTERNAL_AUTH_SECRET) return true;
   const auth = req.headers["authorization"];
   if (!auth || !auth.startsWith("Basic ")) return false;
   try {
     const [, encoded] = auth.split(" ");
     const [, pass] = Buffer.from(encoded, "base64").toString("utf-8").split(":");
-    return safeEqualString(pass ?? "", WEBAPP_PASSWORD);
+    return safeEqualString(pass ?? "", INTERNAL_AUTH_SECRET);
   } catch {
     return false;
   }

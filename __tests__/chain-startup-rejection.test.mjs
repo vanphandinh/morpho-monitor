@@ -104,7 +104,7 @@ function childEnv(rpcUrl, marketsFile) {
     WSS_URLS: "",
     NTFY_TOPIC: "chain-startup-rejection-test",
     PRESIGNED_FILE: path.join(path.dirname(marketsFile), "presigned.json"),
-    WEBAPP_PASSWORD: "test-password",
+    INTERNAL_AUTH_SECRET: "test-password",
     PROXY_HOST: "127.0.0.1",
     PROXY_PORT: "18545",
   };

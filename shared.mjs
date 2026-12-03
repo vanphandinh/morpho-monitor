@@ -241,7 +241,27 @@ export const SSL_KEY_PATH = env("SSL_KEY_PATH", "");
 export const USE_SSL = !!(SSL_CERT_PATH && SSL_KEY_PATH);
 
 // ---- Webapp Auth ----
-export const WEBAPP_PASSWORD = env("WEBAPP_PASSWORD", ""); // internal secret for proxy↔webapp
+export function resolveInternalAuthSecret({ current, legacy } = {}) {
+  if (current !== undefined && legacy !== undefined && current !== legacy) {
+    throw new Error(
+      "❌ INTERNAL_AUTH_SECRET và WEBAPP_PASSWORD (deprecated) cùng được set nhưng khác giá trị.\n" +
+      "   → Chỉ giữ INTERNAL_AUTH_SECRET (cùng giá trị với WEBAPP_PASSWORD cũ), rồi xóa WEBAPP_PASSWORD."
+    );
+  }
+  return {
+    secret: current ?? legacy ?? "",
+    legacyUsed: current === undefined && legacy !== undefined,
+  };
+}
+
+const resolvedAuthSecret = resolveInternalAuthSecret({
+  current: process.env.INTERNAL_AUTH_SECRET,
+  legacy: process.env.WEBAPP_PASSWORD,
+});
+if (resolvedAuthSecret.legacyUsed) {
+  console.warn("[config] WEBAPP_PASSWORD is deprecated; rename it to INTERNAL_AUTH_SECRET.");
+}
+export const INTERNAL_AUTH_SECRET = resolvedAuthSecret.secret;
 export const SESSION_EXPIRY_MS = envNum("SESSION_EXPIRY_HOURS", 24) * 60 * 60 * 1000;
 export const CHALLENGE_EXPIRY_MS = envNum("CHALLENGE_EXPIRY_MINUTES", 5) * 60 * 1000;
 

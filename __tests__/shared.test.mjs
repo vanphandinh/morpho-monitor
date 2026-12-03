@@ -674,8 +674,8 @@ describe("createSessionToken() & verifySessionToken()", () => {
 describe("requireLenderOrInternal()", () => {
   const LENDER = "0x1111111111111111111111111111111111111111";
 
-  it("dev mode (WEBAPP_PASSWORD trống): chấp nhận không cần header (internal bypass)", () => {
-    // Khi password rỗng, checkInternalSecret() luôn true — hành vi documented
+  it("dev mode (INTERNAL_AUTH_SECRET trống): chấp nhận không cần header (internal bypass)", () => {
+    // Khi secret nội bộ rỗng, checkInternalSecret() luôn true — hành vi documented
     const req = { headers: {} };
     const r = requireLenderOrInternal(req, LENDER);
     expect(r.ok).toBe(true);

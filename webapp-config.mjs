@@ -12,7 +12,7 @@ import {
   PROXY_RPC_URL,
   PUBLIC_RPC_URLS,
   PUBLIC_RPC_REFRESH_HOURS,
-  WEBAPP_PASSWORD,
+  INTERNAL_AUTH_SECRET,
   PROXY_RPC_RATE_LIMIT,
   PROXY_ALLOW_PUBLIC_RPC,
   CHAIN_ID,
@@ -189,29 +189,30 @@ export function injectWebappConfig(html, config, { marker = "</head>" } = {}) {
 }
 
 /**
- * Fail closed khi WEBAPP_PASSWORD trống (audit 2026-09-24 P1): không password
- * thì MỌI request đều được coi là đã xác thực — kể cả DELETE /api/presign
- * (xóa bundle đã ký) — trong khi docker-compose publish webapp ra ngoài.
- * Chính sách auth của proxy (audit R3).
+ * Fail closed khi INTERNAL_AUTH_SECRET trống (audit 2026-09-24 P1): không có
+ * secret nội bộ thì MỌI request đều được coi là đã xác thực — kể cả DELETE
+ * /api/presign (xóa bundle đã ký) — trong khi docker-compose publish webapp ra
+ * ngoài. Chính sách auth của proxy (audit R3).
  *
- * webapp fail-fast khi thiếu WEBAPP_PASSWORD, nhưng proxy chỉ warn — mà trong dev
- * mode `checkInternalSecret()` trả `true` cho MỌI request, nên bind public mà
- * không có mật khẩu là mở `GET /captured` (liệt kê txHash) và `DELETE /captured`
- * (xoá buffer capture) cho bất kỳ ai vào được port 8545. docker-compose publish
- * đúng port này, nên đây không phải tình huống giả định.
+ * webapp fail-fast khi thiếu INTERNAL_AUTH_SECRET, nhưng proxy chỉ warn — mà
+ * trong dev mode `checkInternalSecret()` trả `true` cho MỌI request, nên bind
+ * public mà không có secret nội bộ là mở `GET /captured` (liệt kê txHash) và
+ * `DELETE /captured` (xoá buffer capture) cho bất kỳ ai vào được port 8545.
+ * docker-compose publish đúng port này, nên đây không phải tình huống giả định.
  *
- * Loopback (mặc định) vẫn chạy không cần mật khẩu cho dev. Bind public thì cần
- * mật khẩu, hoặc chấp nhận rủi ro TƯỜNG MINH bằng WEBAPP_ALLOW_INSECURE=1.
+ * Loopback (mặc định) vẫn chạy không cần secret nội bộ cho dev. Bind public thì
+ * cần secret, hoặc chấp nhận rủi ro TƯỜNG MINH bằng WEBAPP_ALLOW_INSECURE=1.
  *
- * Audit vòng 2 (D3): đặt mật khẩu KHÔNG làm proxy kín — nó chỉ bảo vệ /bundle và
- * /captured (lender-gated). Nhánh JSON-RPC phải công khai vì ví (MetaMask) không
- * gửi được header Authorization, nên bind public = ai vào được port cũng forward
- * được eth_call/eth_getLogs/eth_feeHistory sang RPC_URLS của bạn. Vì vậy khi
- * public + ĐÃ có mật khẩu vẫn trả về `warning` (thay vì im lặng).
+ * Audit vòng 2 (D3): đặt secret nội bộ KHÔNG làm proxy kín — nó chỉ bảo vệ
+ * /bundle và /captured (lender-gated). Nhánh JSON-RPC phải công khai vì ví
+ * (MetaMask) không gửi được header Authorization, nên bind public = ai vào được
+ * port cũng forward được eth_call/eth_getLogs/eth_feeHistory sang RPC_URLS của
+ * bạn. Vì vậy khi public + ĐÃ có secret nội bộ vẫn trả về `warning` (thay vì im
+ * lặng).
  */
 export function assertProxyAuthConfig({
   host,
-  password = WEBAPP_PASSWORD,
+  authSecret = INTERNAL_AUTH_SECRET,
   allowInsecure = /^(1|true|yes)$/i.test(process.env.WEBAPP_ALLOW_INSECURE || ""),
   // O2: có bật giới hạn nào cho nhánh JSON-RPC chưa? (đọc lúc gọi, không phải lúc import)
   rpcRateLimit = PROXY_RPC_RATE_LIMIT,
@@ -219,13 +220,13 @@ export function assertProxyAuthConfig({
 } = {}) {
   const isLoopback = !host || host === "127.0.0.1" || host === "localhost" || host === "::1";
   const publicBind = !isLoopback;
-  if (password) {
+  if (authSecret) {
     if (!publicBind) return { secure: true, warning: null, publicBind };
     return {
       secure: true,
       publicBind: true,
       warning:
-        `⚠️  PROXY_HOST=${host} (public): WEBAPP_PASSWORD chỉ bảo vệ /bundle và /captured (lender).` +
+        `⚠️  PROXY_HOST=${host} (public): INTERNAL_AUTH_SECRET chỉ bảo vệ /bundle và /captured (lender).` +
         "\n   JSON-RPC (eth_call, eth_getLogs, eth_feeHistory…) KHÔNG xác thực được — ví không gửi được" +
         "\n   header Authorization — nên ai vào được port này cũng forward được sang RPC_URLS của bạn" +
         "\n   (tốn quota/API key, request mang IP của bạn). Capture thì vẫn chỉ nhận tx từ LENDER_ADDRESS." +
@@ -242,39 +243,39 @@ export function assertProxyAuthConfig({
       secure: false,
       publicBind: true,
       warning:
-        `⚠️  WEBAPP_PASSWORD trống + PROXY_HOST=${host} (public) — /captured và DELETE /captured MỞ cho mọi người (dev mode).` +
-        "\n   Chỉ dùng tạm để debug; đặt WEBAPP_PASSWORD trong .env trước khi expose.",
+        `⚠️  INTERNAL_AUTH_SECRET trống + PROXY_HOST=${host} (public) — /captured và DELETE /captured MỞ cho mọi người (dev mode).` +
+        "\n   Chỉ dùng tạm để debug; đặt INTERNAL_AUTH_SECRET trong .env trước khi expose.",
     };
   }
   throw new Error(
-    `❌ PROXY_HOST=${host} (public) nhưng WEBAPP_PASSWORD trống — proxy sẽ MỞ /captured và DELETE /captured cho bất kỳ ai.\n` +
-    "   → Đặt WEBAPP_PASSWORD=<mật khẩu mạnh> trong .env, hoặc bind loopback (PROXY_HOST=127.0.0.1).\n" +
+    `❌ PROXY_HOST=${host} (public) nhưng INTERNAL_AUTH_SECRET trống — proxy sẽ MỞ /captured và DELETE /captured cho bất kỳ ai.\n` +
+    "   → Đặt INTERNAL_AUTH_SECRET=<secret nội bộ mạnh> trong .env, hoặc bind loopback (PROXY_HOST=127.0.0.1).\n" +
     "   → Chấp nhận rủi ro có ý thức (KHÔNG dùng trên VPS): set WEBAPP_ALLOW_INSECURE=1."
   );
 }
 
 /**
- * Fail closed khi WEBAPP_PASSWORD trống (audit 2026-09-24 P1): không password
- * thì MỌI request đều được coi là đã xác thực — kể cả DELETE /api/presign
- * (xóa bundle đã ký) — trong khi docker-compose publish webapp ra ngoài.
- * Dev local có thể chủ đích tắt bằng WEBAPP_ALLOW_INSECURE=1.
+ * Fail closed khi INTERNAL_AUTH_SECRET trống (audit 2026-09-24 P1): không có
+ * secret nội bộ thì MỌI request đều được coi là đã xác thực — kể cả DELETE
+ * /api/presign (xóa bundle đã ký) — trong khi docker-compose publish webapp ra
+ * ngoài. Dev local có thể chủ đích tắt bằng WEBAPP_ALLOW_INSECURE=1.
  */
 export function assertWebappAuthConfig({
-  password = WEBAPP_PASSWORD,
+  authSecret = INTERNAL_AUTH_SECRET,
   allowInsecure = /^(1|true|yes)$/i.test(process.env.WEBAPP_ALLOW_INSECURE || ""),
 } = {}) {
-  if (password) return { secure: true, warning: null };
+  if (authSecret) return { secure: true, warning: null };
   if (allowInsecure) {
     return {
       secure: false,
       warning:
-        "⚠️  WEBAPP_PASSWORD trống — API webapp MỞ hoàn toàn (dev mode): mọi request đều được coi là đã xác thực." +
-        "\n   Chỉ dùng cho local; trên VPS/public phải đặt WEBAPP_PASSWORD trong .env.",
+        "⚠️  INTERNAL_AUTH_SECRET trống — API webapp MỞ hoàn toàn (dev mode): mọi request đều được coi là đã xác thực." +
+        "\n   Chỉ dùng cho local; trên VPS/public phải đặt INTERNAL_AUTH_SECRET trong .env.",
     };
   }
   throw new Error(
-    "❌ WEBAPP_PASSWORD trống — webapp sẽ MỞ hoàn toàn (mọi request đều được coi là đã xác thực, kể cả DELETE bundle đã ký).\n" +
-    "   → Sản xuất: đặt WEBAPP_PASSWORD=<mật khẩu mạnh> trong .env rồi khởi động lại webapp.\n" +
-    "   → Dev local: set WEBAPP_ALLOW_INSECURE=1 để chạy không cần mật khẩu (KHÔNG dùng trên VPS)."
+    "❌ INTERNAL_AUTH_SECRET trống — webapp sẽ MỞ hoàn toàn (mọi request đều được coi là đã xác thực, kể cả DELETE bundle đã ký).\n" +
+    "   → Sản xuất: đặt INTERNAL_AUTH_SECRET=<secret nội bộ mạnh> trong .env rồi khởi động lại webapp.\n" +
+    "   → Dev local: set WEBAPP_ALLOW_INSECURE=1 để chạy không cần secret nội bộ (KHÔNG dùng trên VPS)."
   );
 }

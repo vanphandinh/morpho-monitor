@@ -17,7 +17,7 @@ import {
   PROXY_PORT,
   PROXY_HOST,
   WEBAPP_URL,
-  WEBAPP_PASSWORD,
+  INTERNAL_AUTH_SECRET,
   USE_SSL,
   SSL_CERT_PATH,
   SSL_KEY_PATH,
@@ -43,7 +43,7 @@ addGlobalErrorHandlers("proxy-rpc");
 const PORT = PROXY_PORT || 8545;
 const BIND_HOST = PROXY_HOST || "127.0.0.1";
 
-// Auth policy TRƯỚC khi mở port (R3): bind public mà thiếu WEBAPP_PASSWORD thì
+// Auth policy TRƯỚC khi mở port (R3): bind public mà thiếu INTERNAL_AUTH_SECRET thì
 // /captured và DELETE /captured mở cho mọi người (dev mode). Fail-fast giống
 // webapp-server, trừ khi deployment chấp nhận rủi ro bằng WEBAPP_ALLOW_INSECURE=1.
 try {
@@ -120,7 +120,7 @@ const handler = createProxyRequestHandler({
   capturedTxs,
   blockFallback,
   webappUrl: WEBAPP_URL,
-  webappPassword: WEBAPP_PASSWORD,
+  internalAuthSecret: INTERNAL_AUTH_SECRET,
   // O2: mặc định 0/null ⇒ hành vi y hệt trước khi thêm hai tuỳ chọn này.
   rpcRateLimit: PROXY_RPC_RATE_LIMIT,
   rpcMethodAllowList: PROXY_ALLOW_PUBLIC_RPC ? RPC_METHOD_ALLOW_LIST : null,

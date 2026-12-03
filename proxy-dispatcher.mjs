@@ -441,7 +441,7 @@ function safeStringify(obj) {
  * @param {object} deps.client
  * @param {Array} deps.capturedTxs
  * @param {string} [deps.webappUrl] - base URL of the webapp (SSRF-safe relay target)
- * @param {string} [deps.webappPassword] - internal Basic secret
+ * @param {string} [deps.internalAuthSecret] - internal Basic secret
  * @param {number} [deps.maxBodyBytes]
  * @param {object} [deps.logger]
  * @param {typeof globalThis.fetch} [deps.fetchImpl]
@@ -458,7 +458,7 @@ export function createProxyRequestHandler({
   capturedTxs = [],
   blockFallback,
   webappUrl,
-  webappPassword = "",
+  internalAuthSecret = "",
   maxBodyBytes = MAX_BODY_BYTES,
   logger = console,
   fetchImpl = fetch,
@@ -662,8 +662,8 @@ export function createProxyRequestHandler({
 
           // Luôn dùng WEBAPP_URL — không bao giờ tin meta.serverUrl (SSRF)
           const serverUrl = resolveBundleServerUrl(meta, webappUrl);
-          const authHeader = webappPassword
-            ? "Basic " + Buffer.from(":" + webappPassword).toString("base64")
+          const authHeader = internalAuthSecret
+            ? "Basic " + Buffer.from(":" + internalAuthSecret).toString("base64")
             : null;
           const postResp = await fetchImpl(`${serverUrl}/api/presign`, {
             method: "POST",

@@ -144,8 +144,8 @@ const readBrowserModule = (file, importedBy) => {
 };
 const browserModule = (name) => readBrowserModule(path.join(__dirname, name), "webapp-app.mjs");
 
-// Fail closed khi thiếu WEBAPP_PASSWORD (audit 2026-09-24 P1): không password
-// thì MỌI request (kể cả DELETE bundle đã ký) đều được coi là đã xác thực.
+// Fail closed khi thiếu INTERNAL_AUTH_SECRET (audit 2026-09-24 P1): không có
+// secret nội bộ thì MỌI request (kể cả DELETE bundle đã ký) đều được coi là đã xác thực.
 // Dev local chủ đích tắt bằng WEBAPP_ALLOW_INSECURE=1 (kèm cảnh báo đỏ).
 let authMode;
 try {
