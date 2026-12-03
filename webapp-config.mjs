@@ -198,8 +198,8 @@ export function injectWebappConfig(html, config, { marker = "</head>" } = {}) {
 /**
  * Fail closed khi INTERNAL_AUTH_SECRET trống (audit 2026-09-24 P1): không có
  * secret nội bộ thì MỌI request đều được coi là đã xác thực — kể cả DELETE
- * /api/presign (xóa bundle đã ký) — trong khi docker-compose publish webapp ra
- * ngoài. Chính sách auth của proxy (audit R3).
+ * /api/presign (xóa bundle đã ký) — nếu webapp bị publish trực tiếp. Chính sách
+ * auth của proxy (audit R3).
  *
  * webapp fail-fast khi thiếu INTERNAL_AUTH_SECRET, nhưng proxy chỉ warn — mà
  * trong dev mode `checkInternalSecret()` trả `true` cho MỌI request, nên bind
@@ -264,8 +264,8 @@ export function assertProxyAuthConfig({
 /**
  * Fail closed khi INTERNAL_AUTH_SECRET trống (audit 2026-09-24 P1): không có
  * secret nội bộ thì MỌI request đều được coi là đã xác thực — kể cả DELETE
- * /api/presign (xóa bundle đã ký) — trong khi docker-compose publish webapp ra
- * ngoài. Dev local có thể chủ đích tắt bằng WEBAPP_ALLOW_INSECURE=1.
+ * /api/presign (xóa bundle đã ký) — nếu webapp bị publish trực tiếp. Dev local
+ * có thể chủ đích tắt bằng WEBAPP_ALLOW_INSECURE=1.
  */
 export function assertWebappAuthConfig({
   authSecret = INTERNAL_AUTH_SECRET,
