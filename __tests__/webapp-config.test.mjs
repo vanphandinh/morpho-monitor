@@ -83,9 +83,8 @@ describe("buildWebappConfig (A3)", () => {
   it("C3: thiếu PROXY_RPC_URL → fail-fast (không để browser rơi về 127.0.0.1)", () => {
     expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, proxyRpcUrl: "", basePath: "" }))
       .toThrow(/PROXY_RPC_URL/);
-    // WEBAPP_URL vẫn là bắt buộc cho basePath/relay, không chỉ để derive proxy URL.
-    expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, proxyRpcUrl: "", basePath: "" }))
-      .toThrow(/WEBAPP_URL.*basePath.*relay/is);
+    // WEBAPP_URL trống được kiểm trực tiếp qua deriveBasePath (webapp-base-path.test.mjs);
+    // test cũ truyền basePath:"" nên chỉ khớp text của lỗi PROXY_RPC_URL, không có giá trị.
   });
 
   it("từ chối markets rỗng và RPC key-less rỗng", () => {
