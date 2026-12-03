@@ -22,6 +22,11 @@ describe("normalizeBasePath", () => {
     expect(() => normalizeBasePath("/base//x")).toThrow(/BASE_PATH_INVALID/);
     expect(() => normalizeBasePath("//base")).toThrow(/BASE_PATH_INVALID/);
   });
+  it("rejects backslashes and percent-encoded separators/dots", () => {
+    for (const value of ["/base\\x", "/%2e%2e/x", "/base%2f..", "/base%5c..", "/BASE%2E%2E"]) {
+      expect(() => normalizeBasePath(value)).toThrow(/BASE_PATH_INVALID/);
+    }
+  });
 });
 
 describe("createWebappPaths", () => {
@@ -62,6 +67,9 @@ describe("deriveBasePath", () => {
     expect(deriveBasePath("https://host/base")).toBe("/base");
     expect(deriveBasePath("https://host/base/")).toBe("/base");
     expect(deriveBasePath("https://host/monad")).toBe("/monad");
+  });
+  it("báo lỗi rõ khi WEBAPP_URL trống (bắt buộc cho basePath/relay)", () => {
+    expect(() => deriveBasePath("")).toThrow(/WEBAPP_URL.*basePath.*relay/is);
   });
 });
 

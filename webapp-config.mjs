@@ -88,7 +88,8 @@ export function buildWebappConfig({
   if (!proxyUrl) {
     throw new Error(
       "❌ Không xác định được PROXY_RPC_URL cho browser.\n" +
-      "   → Set WEBAPP_URL (proxy URL sẽ tự derive: host + PROXY_PORT) hoặc PROXY_RPC_URL trực tiếp trong .env."
+      "   → WEBAPP_URL là bắt buộc (basePath + link/relay); proxy URL tự derive từ host + PROXY_PORT.\n" +
+      "   → Nếu proxy ở host/port khác, set thêm PROXY_RPC_URL trong .env."
     );
   }
 

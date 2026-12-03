@@ -242,7 +242,7 @@ export const USE_SSL = !!(SSL_CERT_PATH && SSL_KEY_PATH);
 
 // WEBAPP_SSL=0 tắt TLS của RIÊNG webapp khi nginx đã terminate TLS công khai.
 // Proxy RPC vẫn dùng USE_SSL (SSL_CERT_PATH/SSL_KEY_PATH) — không đổi.
-export function webappSslEnabled({ useSsl = USE_SSL, webappSsl = process.env.WEBAPP_SSL } = {}) {
+export function webappSslEnabled({ useSsl = USE_SSL, webappSsl = env("WEBAPP_SSL", "") } = {}) {
   if (!useSsl) return false;
   return !/^(0|false|no)$/i.test(String(webappSsl ?? "").trim());
 }

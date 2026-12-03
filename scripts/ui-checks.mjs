@@ -163,6 +163,7 @@ function writeFixture(port) {
   // thật (không dùng dev mode "mọi request đều đã xác thực") và không cần WEBAPP_ALLOW_INSECURE.
   fs.writeFileSync(ENV_FILE, [
     `LENDER_ADDRESS=${LENDER_ADDRESS}`,
+    `WEBAPP_URL=http://127.0.0.1:${port}`,
     `PROXY_RPC_URL=${DEAD_RPC}`,
     `PUBLIC_RPC_URLS=${DEAD_RPC}`,
     `WEBAPP_PORT=${port}`,
@@ -174,11 +175,14 @@ function writeFixture(port) {
   ].join("\n"));
 }
 
-function startServer() {
+function startServer(port) {
   // Không kế thừa WEBAPP_PASSWORD từ shell: fixture chỉ set INTERNAL_AUTH_SECRET,
-  // và shared.mjs fail-fast nếu thấy cả hai tên với giá trị khác nhau.
+  // và shared.mjs fail-fast nếu thấy cả hai tên với giá trị khác nhau. WEBAPP_URL
+  // phải khớp port fixture, không phụ thuộc shell của người chạy.
   const env = { ...process.env };
   delete env.WEBAPP_PASSWORD;
+  env.WEBAPP_URL = `http://127.0.0.1:${port}`;
+  env.WEBAPP_PORT = String(port);
   const child = spawn(process.execPath, [`--env-file=${ENV_FILE}`, path.join(ROOT, "webapp-server.mjs")], {
     cwd: ROOT,
     env,
@@ -343,11 +347,12 @@ async function main() {
   // được ký bằng secret khác với secret của server và mọi request trả 401. Xóa alias deprecated
   // kế thừa từ shell để resolver không thấy hai tên khác giá trị.
   delete process.env.WEBAPP_PASSWORD;
+  process.env.WEBAPP_URL = baseUrl;
   process.env.INTERNAL_AUTH_SECRET = FIXTURE_PASSWORD;
   const { createSessionToken } = await import("../auth.mjs");
   const token = createSessionToken(LENDER_ADDRESS, 60 * 60 * 1000);
 
-  const server = startServer();
+  const server = startServer(port);
   let browser;
   const measurements = {};
   try {

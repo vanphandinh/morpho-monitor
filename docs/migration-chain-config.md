@@ -121,8 +121,9 @@ set -euo pipefail
 cd /srv/morpho-monitor
 
 # Giữ đúng project name cũ để không tạo volume rỗng.
-# Xem tên bằng `docker compose ls`, rồi đổi giá trị dưới cho khớp.
-export COMPOSE_PROJECT_NAME=morpho
+# Xem tên bằng `docker compose ls`; deployment cũ dùng -p morpho: đổi thành morpho.
+PROJECT_NAME=morpho-monitor
+export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
 # Biến này chỉ sống trong shell hiện tại; mở shell mới thì export lại.
 
 docker compose ls
@@ -184,8 +185,10 @@ fi
 
 ```bash
 cd /srv/morpho-monitor
-docker compose down
-docker compose ps
+# Deployment mới: morpho-monitor. Deployment cũ dùng -p morpho: đổi thành PROJECT_NAME=morpho.
+PROJECT_NAME=morpho-monitor
+docker compose -p "$PROJECT_NAME" down
+docker compose -p "$PROJECT_NAME" ps
 ```
 
 `down` không có `-v` sẽ giữ volume. Kiểm tra volume vẫn còn:
@@ -288,6 +291,8 @@ Kiểm tra tiếp các biến sau:
 - `PROXY_RPC_URL`: chỉ set nếu proxy ở host/port khác; nếu không, để trống để
   derive từ `WEBAPP_URL` + `PROXY_PORT`.
 - `INTERNAL_AUTH_SECRET`: phải có khi bind public (webapp fail-fast nếu trống).
+  Migrate từ `WEBAPP_PASSWORD` bằng `scripts/migrate-auth-secret.sh <env-file>`;
+  thêm `--remove-legacy` sau rollback window (script không in giá trị).
 - `MARKETS_FILE`: tùy chọn. Nếu file tồn tại, đó là allow-list thủ công (1-9 market) và auto tắt. Nếu không tồn tại, entrypoint tự dò market đang có vị thế supply của `LENDER_ADDRESS` trên `CHAIN_ID` và ghi `data/markets.auto.json`; restart để refresh. `MARKETS_OVERRIDES_FILE` (mặc định `./config/markets.overrides.json`) là file override per-market tùy chọn, áp dụng sau manual/auto. Đổi `LENDER_ADDRESS` hoặc `CHAIN_ID` thì xóa `data/markets.auto.json` trước khi restart (file auto bị ràng buộc chain/Morpho/lender). `data/presigned.json` thì không cần xóa khi đổi lender: registry tự scope nonce/bundle theo `bundle.lenderAddress`; chỉ xóa nếu file quá cũ không có `lenderAddress` và còn watermark không rõ chủ.
 - `CONTAINER_NAME`: giữ `morpho` nếu chỉ có một deployment; đặt tên khác nếu
   chạy nhiều chain trên cùng host.
@@ -417,24 +422,28 @@ Nếu bản mới fail trước khi ghi gì vào registry:
 
 ```bash
 cd /srv/morpho-monitor
-docker compose down
+# Deployment cũ dùng -p morpho: đổi thành PROJECT_NAME=morpho (giữ đúng volume cũ).
+PROJECT_NAME=morpho-monitor
+docker compose -p "$PROJECT_NAME" down
 git switch --detach da1c3f4
-docker compose up -d --build
+docker compose -p "$PROJECT_NAME" up -d --build
 ```
 
 (Compose file pin `name: morpho-monitor`. Nếu deployment cũ của bạn thực sự
-chạy dưới project khác, thêm `-p <project-cũ>` vào mọi lệnh compose để giữ đúng
-volume; đổi project name sẽ tạo volume rỗng.)
+chạy dưới project khác, đặt `PROJECT_NAME` đúng project đó trong mọi lệnh
+compose để giữ đúng volume; đổi project name sẽ tạo volume rỗng.)
 
 Nếu chỉ muốn dùng lại image cũ đã tag, lấy đúng tên image compose đang dùng
 rồi retag image cũ về tên đó:
 
 ```bash
-IMAGE=$(docker compose config --images | head -1)
+# Giữ PROJECT_NAME như block rollback ở trên (morpho cho deployment cũ).
+PROJECT_NAME=morpho-monitor
+IMAGE=$(docker compose -p "$PROJECT_NAME" config --images | head -1)
 OLD_ID=$(cat /srv/backup/migrate-<STAMP>/image-id.txt)
 docker tag "$OLD_ID" "$IMAGE"
-docker compose down
-docker compose up -d --no-build
+docker compose -p "$PROJECT_NAME" down
+docker compose -p "$PROJECT_NAME" up -d --no-build
 ```
 
 Bản `da1c3f4` đã dùng cùng registry v3, nên rollback **không cần restore data**;

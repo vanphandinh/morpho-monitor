@@ -8,6 +8,9 @@
  *
  * Root (`""`) phải giữ NGUYÊN mọi URL/khoá cũ: `apiUrl("/api/x")` = "/api/x" và
  * `storageKey("session-token")` = "morpho-session-token".
+ *
+ * `normalizeBasePath` chỉ trả `""` hoặc `/foo`; từ chối `.`/`..`, đoạn rỗng,
+ * backslash và chuỗi percent-encoded nguy hiểm (`%2e`, `%2f`, `%5c`).
  */
 
 const INVALID = "BASE_PATH_INVALID";
@@ -19,6 +22,13 @@ export function normalizeBasePath(value) {
   if (raw === "" || /^\/+$/.test(raw)) return "";
   if (!raw.startsWith("/")) {
     const err = new Error(`BASE_PATH_INVALID: base path phải bắt đầu bằng "/": ${raw}`);
+    err.code = INVALID;
+    throw err;
+  }
+  // Backslash và separator/dot percent-encoded có thể lách kiểm tra segment
+  // sau khi qua một lớp decode khác (proxy/browser); chặn ngay tại helper.
+  if (/\\|%(?:2e|2f|5c)/i.test(raw)) {
+    const err = new Error(`BASE_PATH_INVALID: base path không được chứa backslash hoặc %2e/%2f/%5c: ${raw}`);
     err.code = INVALID;
     throw err;
   }
@@ -41,7 +51,10 @@ export function deriveBasePath(webappUrl) {
   try {
     url = new URL(webappUrl);
   } catch {
-    throw new Error(`WEBAPP_URL không hợp lệ: ${webappUrl}`);
+    throw new Error(
+      `❌ WEBAPP_URL không hợp lệ hoặc đang trống: ${webappUrl || "(trống)"}.\n` +
+      "   → WEBAPP_URL là bắt buộc cho basePath (/base, /monad) và link/relay của proxy; đặt https://<domain>[/path] trong .env."
+    );
   }
   return normalizeBasePath(url.pathname);
 }

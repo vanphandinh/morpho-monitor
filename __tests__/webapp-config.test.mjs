@@ -43,6 +43,7 @@ describe("buildWebappConfig (A3)", () => {
       markets: [MARKET],
       lenderAddress: LENDER,
       proxyRpcUrl: "https://vps.example.com:8545",
+      basePath: "",
       // Round-4 quota (2026-09-25): browser chỉ nhận RPC key-less — dep đổi tên
       // thành `publicRpcUrls`; `rpcUrls` của server (có key) không còn là input.
       publicRpcUrls: ["https://rpc.example.com", "  "],
@@ -56,13 +57,15 @@ describe("buildWebappConfig (A3)", () => {
     expect(config.claimRecoveryMs).toBe(RECOVERY_THRESHOLD_MS);
   });
 
-  it("basePath: mặc định của env test là root, override /base được normalize", () => {
+  it("basePath: root explicit, override /base được normalize", () => {
     const baseDeps = {
       markets: [MARKET],
       lenderAddress: LENDER,
+      proxyRpcUrl: "https://vps.example.com:8545",
       publicRpcUrls: ["https://rpc.example.com"],
+      // Không phụ thuộc WEBAPP_URL ambient của shell/test runner.
+      basePath: "",
     };
-    // WEBAPP_URL mặc định trong test = http://localhost:3000 ⇒ root.
     expect(buildWebappConfig(baseDeps).basePath).toBe("");
     expect(buildWebappConfig({ ...baseDeps, basePath: "/base" }).basePath).toBe("/base");
     expect(buildWebappConfig({ ...baseDeps, basePath: "/base/" }).basePath).toBe("/base");
@@ -70,17 +73,25 @@ describe("buildWebappConfig (A3)", () => {
 
   it("C3: thiếu/zero LENDER_ADDRESS → fail-fast với hướng dẫn tiếng Việt", () => {
     for (const lenderAddress of ["", "   ", "0x0000000000000000000000000000000000000000", "not-an-address"]) {
-      expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress })).toThrow(/LENDER_ADDRESS/);
+      expect(() => buildWebappConfig({
+        markets: [MARKET], lenderAddress, basePath: "",
+        proxyRpcUrl: "https://vps.example.com:8545",
+      })).toThrow(/LENDER_ADDRESS/);
     }
   });
 
   it("C3: thiếu PROXY_RPC_URL → fail-fast (không để browser rơi về 127.0.0.1)", () => {
-    expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, proxyRpcUrl: "" })).toThrow(/PROXY_RPC_URL/);
+    expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, proxyRpcUrl: "", basePath: "" }))
+      .toThrow(/PROXY_RPC_URL/);
+    // WEBAPP_URL vẫn là bắt buộc cho basePath/relay, không chỉ để derive proxy URL.
+    expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, proxyRpcUrl: "", basePath: "" }))
+      .toThrow(/WEBAPP_URL.*basePath.*relay/is);
   });
 
   it("từ chối markets rỗng và RPC key-less rỗng", () => {
-    expect(() => buildWebappConfig({ markets: [], lenderAddress: LENDER })).toThrow(/markets\.json/);
-    expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, publicRpcUrls: [] })).toThrow(/PUBLIC_RPC_URLS/);
+    const proxyRpcUrl = "https://vps.example.com:8545";
+    expect(() => buildWebappConfig({ markets: [], lenderAddress: LENDER, basePath: "", proxyRpcUrl })).toThrow(/markets\.json/);
+    expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, publicRpcUrls: [], basePath: "", proxyRpcUrl })).toThrow(/PUBLIC_RPC_URLS/);
   });
 
   // Round-4 quota (2026-09-25): URL kèm credential bị chặn fail closed.
@@ -91,7 +102,10 @@ describe("buildWebappConfig (A3)", () => {
       "https://eth.api.onfinality.io/rpc?apikey=secret",
     ];
     expect(() =>
-      buildWebappConfig({ markets: [MARKET], lenderAddress: LENDER, publicRpcUrls: credentialed })
+      buildWebappConfig({
+        markets: [MARKET], lenderAddress: LENDER, publicRpcUrls: credentialed, basePath: "",
+        proxyRpcUrl: "https://vps.example.com:8545",
+      })
     ).toThrow(/credential/);
   });
 });

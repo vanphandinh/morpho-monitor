@@ -108,7 +108,8 @@ jobs:
             sleep 1
           done
           fail=0
-          for module in webapp-app webapp-logic webapp-render webapp-wallet webapp-state \
+          # 11 module browser: phải khớp `webapp-server.mjs` scripts map + closure image.
+          for module in webapp-app webapp-base-path webapp-logic webapp-render webapp-wallet webapp-state \
                         webapp-shell webapp-overview webapp-presign-bundles webapp-presign webapp-withdraw; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3999/${module}.mjs")
             echo "${module}.mjs -> ${code}"

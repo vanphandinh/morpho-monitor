@@ -36,7 +36,9 @@ nginx strip prefix trước khi proxy (`rewrite ^/base/(.*)$ /$1 break`), nên w
 Base/Monad vẫn nhận `/api/...`, `/webapp-app.mjs`, … như khi chạy ở root.
 `resolver 127.0.0.11` + `proxy_pass` qua biến cho phép nginx start dù profile
 Base/Monad chưa bật; request tới path chưa có upstream trả 502, không làm sập
-nginx.
+nginx. Helper `normalizeBasePath` hỗ trợ path lồng nhau (`/foo/bar`), nhưng nginx
+chỉ có location cho `/base/` và `/monad/`; muốn dùng path lồng nhau phải thêm
+location/upstream tương ứng trong `nginx/default.conf`.
 
 **Challenge rate limit sau nginx:** webapp giới hạn `/api/challenge` theo địa
 chỉ socket peer (10 request/60 giây). Sau nginx, peer luôn là container nginx,
@@ -127,6 +129,8 @@ Quy tắc:
 - `WEBAPP_PASSWORD` là alias deprecated trong một release. Nếu
   `INTERNAL_AUTH_SECRET=""` trong khi `WEBAPP_PASSWORD` vẫn set khác rỗng,
   startup fail-fast thay vì âm thầm dùng alias.
+- Migrate tên secret cũ: chạy `scripts/migrate-auth-secret.sh <env-file>`;
+  thêm `--remove-legacy` sau rollback window. Script không in giá trị secret.
 - `PRESIGNED_FILE` mặc định `./data/presigned.json`; mỗi container có volume
   `/app/data` riêng nên không cần đổi path. Tuyệt đối không mount chung volume.
 - `CONTAINER_NAME` chỉ còn ý nghĩa với ETH (mặc định `morpho`); Base/Monad đã
@@ -183,7 +187,7 @@ docker compose stop morpho-base
 docker compose down morpho-base        # gỡ container Base, GIỮ volume Base
 ```
 
-`docker compose up -d --profile base` không làm mất ETH/nginx đang chạy; các
+`docker compose --profile base up -d` không làm mất ETH/nginx đang chạy; các
 service không có profile được giữ nguyên. `down` không có `-v` không xóa
 volume.
 
@@ -216,8 +220,9 @@ của chain đó. Proxy trả `eth_chainId`/`net_version`/`morpho_proxyInfo` the
   rỗng.
 - **Không bao giờ `docker compose down -v`.** Lệnh đó xóa toàn bộ volume, gồm
   registry presigned và market auto của mọi chain.
-- **Không dùng `--remove-orphans`.** Có thể xóa container của chain đang chạy
-  ngoài profile hiện tại.
+- **Không dùng `--remove-orphans`.** Service của profile không bật vẫn được
+  định nghĩa trong compose nên không phải orphan; cờ này có thể xóa container
+  không khớp cấu hình đang chạy, nên giữ rule tránh tuyệt đối.
 - **Không publish webapp port.** Chỉ nginx 443 và các proxy port
   (8545/8546/8547) được ra host.
 - **Một volume `presigned_data` cho mỗi chain.** Registry chứa raw signed tx;

@@ -38,7 +38,7 @@ npm run ui:check                         # boot webapp THẬT + Chromium: lỗi 
 npm run ui:check -- --keep-open           # giữ server + browser mở để soi bằng mắt (in cả URL + token fixture)
 
 # Tests
-npm test             # vitest run (all 907 tests across 71 files; 900 chạy + 7 skipped = live ntfy, NTFY_LIVE=1 để chạy)
+npm test             # vitest run (toàn bộ Vitest suite hiện tại; 7 skipped = live ntfy, NTFY_LIVE=1 để chạy)
 npx vitest run       # same
 npx vitest           # watch mode
 npx vitest run __tests__/shared.test.mjs  # single file

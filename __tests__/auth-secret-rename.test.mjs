@@ -1,5 +1,27 @@
-import { describe, it, expect } from "vitest";
-import { resolveInternalAuthSecret } from "../shared.mjs";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+
+// `shared.mjs` resolve secret LÚC IMPORT; nếu shell export cặp key khác nhau,
+// static import sẽ throw trước khi test chạy. Xoá cả hai tên, import động, rồi
+// khôi phục env sau khi xong để không ảnh hưởng file test khác cùng worker.
+let resolveInternalAuthSecret;
+const savedAuthEnv = {
+  current: process.env.INTERNAL_AUTH_SECRET,
+  legacy: process.env.WEBAPP_PASSWORD,
+};
+
+beforeAll(async () => {
+  delete process.env.INTERNAL_AUTH_SECRET;
+  delete process.env.WEBAPP_PASSWORD;
+  vi.resetModules();
+  ({ resolveInternalAuthSecret } = await import("../shared.mjs"));
+});
+
+afterAll(() => {
+  if (savedAuthEnv.current === undefined) delete process.env.INTERNAL_AUTH_SECRET;
+  else process.env.INTERNAL_AUTH_SECRET = savedAuthEnv.current;
+  if (savedAuthEnv.legacy === undefined) delete process.env.WEBAPP_PASSWORD;
+  else process.env.WEBAPP_PASSWORD = savedAuthEnv.legacy;
+});
 
 describe("resolveInternalAuthSecret", () => {
   it("prefers INTERNAL_AUTH_SECRET when only the new name is set", () => {
