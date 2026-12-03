@@ -6,7 +6,7 @@
  *   node scripts/image-module-closure.mjs /app     # kiểm bên trong image Docker
  *
  * Vì sao cần một script riêng cho việc này: `Dockerfile` chỉ `COPY *.mjs ./` — tức nó copy mọi
- * module ở GỐC repo. Hôm nay cả 10 module browser đều ở gốc nên image đủ file, nhưng nếu lần tách
+ * module ở GỐC repo. Hôm nay cả 11 module browser đều ở gốc nên image đủ file, nhưng nếu lần tách
  * module sau đặt file trong thư mục con (hoặc ai đó "dọn" Dockerfile thành danh sách file tường
  * minh rồi quên một cái), image sẽ **thiếu module** mà:
  *   - `docker build` vẫn thành công (không ai kiểm),

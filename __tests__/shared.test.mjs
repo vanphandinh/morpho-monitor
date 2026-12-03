@@ -99,7 +99,9 @@ describe("envList()", () => {
 // ============================================================
 describe("webappSslEnabled", () => {
   it("keeps SSL when certs exist and no override is set", () => {
-    expect(webappSslEnabled({ useSsl: true, webappSsl: undefined })).toBe(true);
+    // `null` (không phải `undefined`) để không rơi vào default parameter đọc
+    // `process.env.WEBAPP_SSL` — test phải tất định cả khi shell export WEBAPP_SSL=0.
+    expect(webappSslEnabled({ useSsl: true, webappSsl: null })).toBe(true);
   });
   it("disables SSL for 0/false/no", () => {
     for (const flag of ["0", "false", "no", " FALSE "]) {

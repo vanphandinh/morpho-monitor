@@ -562,9 +562,10 @@ export async function loadWebapp({
 
   const fetchImpl = async (url, init) => {
     const target = String(url);
-    // Subpath (/base/api/..., /monad/api/...) vẫn là API — route theo đoạn `/api/`
-    // chứ không theo tiền tố đầu chuỗi. RPC là URL tuyệt đối tới proxy, không khớp.
-    const isApi = /(?:^|\/)api\//.test(target);
+    // Chỉ route API theo đúng basePath đã cấu hình (`/api/...` hoặc `/base/api/...`),
+    // không theo "URL nào chứa /api/" — RPC tuyệt đối tới proxy có thể vô tình khớp.
+    const basePath = typeof config?.basePath === "string" ? config.basePath.replace(/\/+$/, "") : "";
+    const isApi = target.startsWith(`${basePath}/api/`);
     const source = isApi ? api : rpc;
     const response = await source.fetch(target, init);
     record(source.calls);

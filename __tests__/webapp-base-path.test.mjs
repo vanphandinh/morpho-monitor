@@ -17,6 +17,12 @@ describe("normalizeBasePath", () => {
     expect(() => normalizeBasePath("base")).toThrow(/BASE_PATH_INVALID/);
     expect(() => normalizeBasePath("/base/../x")).toThrow(/BASE_PATH_INVALID/);
   });
+  it("treats only-slash paths as root and rejects empty segments", () => {
+    expect(normalizeBasePath("//")).toBe("");
+    expect(normalizeBasePath("///")).toBe("");
+    expect(() => normalizeBasePath("/base//x")).toThrow(/BASE_PATH_INVALID/);
+    expect(() => normalizeBasePath("//base")).toThrow(/BASE_PATH_INVALID/);
+  });
 });
 
 describe("createWebappPaths", () => {
@@ -34,6 +40,19 @@ describe("createWebappPaths", () => {
   });
   it("rejects a non-absolute api path", () => {
     expect(() => createWebappPaths("").apiUrl("api/challenge")).toThrow(/apiUrl/);
+  });
+  it("treats a double slash as root, not protocol-relative", () => {
+    const p = createWebappPaths("//");
+    expect(p.basePath).toBe("");
+    expect(p.apiUrl("/api/x")).toBe("/api/x");
+    expect(p.storageKey("session-token")).toBe("morpho-session-token");
+  });
+  it("namespaces /monad API and storage directly", () => {
+    const p = createWebappPaths("/monad");
+    expect(p.basePath).toBe("/monad");
+    expect(p.apiUrl("/api/challenge")).toBe("/monad/api/challenge");
+    expect(p.storageKey("session-token")).toBe("morpho-monad-session-token");
+    expect(p.storageKey("wallet-account")).toBe("morpho-monad-wallet-account");
   });
 });
 
@@ -66,6 +85,8 @@ describe("base path end-to-end (browser modules)", () => {
       .map((raw) => JSON.parse(raw))
       .filter((call) => call.kind === "api")
       .map((call) => call.url);
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) expect(url.startsWith("/base/api/")).toBe(true);
     expect(urls).toContain("/base/api/challenge");
     expect(urls).toContain("/base/api/auth");
     expect(app.env.sessionStorage.getItem("morpho-base-session-token")).toBe("test-token");

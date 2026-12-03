@@ -92,7 +92,7 @@ function writeMarketsFile() {
 }
 
 function childEnv(rpcUrl, marketsFile) {
-  return {
+  const env = {
     ...process.env,
     CHAIN_ID: String(EXPECTED_CHAIN_ID),
     CHAIN_CONFIG_FILE: path.join(ROOT, "config", "chains.json"),
@@ -108,6 +108,10 @@ function childEnv(rpcUrl, marketsFile) {
     PROXY_HOST: "127.0.0.1",
     PROXY_PORT: "18545",
   };
+  // Test hermetic: bỏ alias deprecated kế thừa từ shell để child không fail-fast
+  // vì thấy cả INTERNAL_AUTH_SECRET và WEBAPP_PASSWORD khác giá trị.
+  delete env.WEBAPP_PASSWORD;
+  return env;
 }
 
 function runNode(script, env, timeoutMs = 20_000) {

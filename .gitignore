@@ -17,10 +17,9 @@ config/markets.*.json
 !config/markets.example.json
 !config/markets.*.example.json
 
-# Auto-discovered market file (generated in the data volume; never commit)
-data/markets.auto.json
-data/markets.auto.json.lock
-data/markets.auto.json.tmp-*
+# Runtime data volume (presigned.json, markets.auto.json, verified RPC cache, …)
+# — generated, may contain signed transactions; never commit.
+data/
 
 # ============================================================
 # Build artifacts

@@ -14,15 +14,18 @@ const INVALID = "BASE_PATH_INVALID";
 
 export function normalizeBasePath(value) {
   const raw = typeof value === "string" ? value.trim() : "";
-  if (raw === "" || raw === "/") return "";
+  // Toàn bộ dấu "/" (kể cả "//") là root. Trước đây "//" trả "/" và ghép ra URL
+  // protocol-relative kiểu "//api/x" — sai cả origin lẫn route.
+  if (raw === "" || /^\/+$/.test(raw)) return "";
   if (!raw.startsWith("/")) {
     const err = new Error(`BASE_PATH_INVALID: base path phải bắt đầu bằng "/": ${raw}`);
     err.code = INVALID;
     throw err;
   }
-  const parts = raw.split("/").filter(Boolean);
-  if (parts.some((part) => part === "." || part === "..")) {
-    const err = new Error(`BASE_PATH_INVALID: base path không được chứa "." hoặc "..": ${raw}`);
+  const trimmed = raw.replace(/\/+$/, "");
+  const parts = trimmed.split("/").slice(1);
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    const err = new Error(`BASE_PATH_INVALID: base path không được chứa đoạn rỗng, "." hoặc "..": ${raw}`);
     err.code = INVALID;
     throw err;
   }

@@ -2,9 +2,11 @@
 
 Một VPS chạy **một compose project `morpho-monitor`** với một container cho mỗi
 chain. ETH là mặc định; Base/Monad là service có profile, chỉ được tạo khi bật
-`--profile base` / `--profile monad`. Tất cả dùng chung image, domain và nginx
-443; mỗi chain có env riêng, volume dữ liệu riêng và proxy RPC port riêng.
-Không còn clone source hay compose project riêng cho từng chain.
+`--profile base` / `--profile monad`. Mỗi service build từ cùng `build: .` (cùng
+Dockerfile) nhưng có image tag riêng do Compose đặt (`morpho-monitor-morpho`,
+`morpho-monitor-morpho-base`, `morpho-monitor-morpho-monad`); tất cả dùng chung
+domain và nginx 443. Mỗi chain có env riêng, volume dữ liệu riêng và proxy RPC
+port riêng. Không còn clone source hay compose project riêng cho từng chain.
 
 ## 1. Kiến trúc, URL và port
 
@@ -82,8 +84,8 @@ $EDITOR env/base.env
 
 Sửa các key sau so với template: `CHAIN_ID`, `WEBAPP_URL` (path), `WEBAPP_PORT`,
 `WEBAPP_SSL=0`, `PROXY_PORT`, `PROXY_RPC_URL`, `MARKETS_FILE`, `LENDER_ADDRESS`
-và `INTERNAL_AUTH_SECRET` riêng cho từng chain (xem bảng bên dưới). Không dùng
-chung secret giữa các chain.
+và `INTERNAL_AUTH_SECRET` riêng cho từng chain (xem bảng key khác nhau bên dưới).
+Không dùng chung secret giữa các chain.
 
 > Tạo `env/<chain>.env` trên host **trước** khi bật profile. Nếu bind source
 > không tồn tại, Docker tự tạo một directory tại đó và container fail với lỗi
@@ -100,6 +102,9 @@ Các key khác nhau giữa các chain:
 | `PROXY_PORT` | `8545` | `8546` | `8547` |
 | `PROXY_RPC_URL` | `https://cypherpunk.chainno.de:8545` | `https://cypherpunk.chainno.de:8546` | `https://cypherpunk.chainno.de:8547` |
 | `MARKETS_FILE` | `./config/markets.json` | `./config/markets.base.json` | `./config/markets.monad.json` |
+| `LENDER_ADDRESS` | ví ETH hiện tại | ví Base | ví Monad |
+| `NTFY_TOPIC` | topic ETH | topic Base | topic Monad |
+| `SSL_CERT_PATH` / `SSL_KEY_PATH` | cùng cert `cypherpunk.chainno.de` | cùng | cùng |
 | `INTERNAL_AUTH_SECRET` | chuỗi riêng | chuỗi riêng, khác ETH | chuỗi riêng, khác ETH/Base |
 
 Quy tắc:
@@ -238,8 +243,8 @@ của chain đó. Proxy trả `eth_chainId`/`net_version`/`morpho_proxyInfo` the
 - **Cert renewal:** nginx giữ 443; certbot `standalone` vẫn cần port 80. Nếu
   không mở được port 80, dùng DNS-01 challenge thay cho HTTP-01. Tại thời điểm
   2026-12-03, cert hiện tại hết hạn 2027-02-13 (ngày này sẽ cũ sau mỗi lần
-  renewal). Quy trình renewal + deploy hook (restart nginx và các container đọc
-  cert trực tiếp) thuộc Task 8 của rollout.
+  renewal). Quy trình renewal + deploy hook (restart các container đọc cert trực
+  tiếp trước, reload nginx sau) thuộc Task 8 của rollout.
 
 ## 7. Rollout khuyến nghị
 

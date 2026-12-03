@@ -246,7 +246,7 @@ function writeMarketsFile() {
 }
 
 function childEnv(rpcUrls, marketsFile, overrides = {}) {
-  return {
+  const env = {
     ...process.env,
     CHAIN_ID: String(GOOD_CHAIN_ID),
     CHAIN_CONFIG_FILE: path.join(ROOT, "config", "chains.json"),
@@ -263,6 +263,10 @@ function childEnv(rpcUrls, marketsFile, overrides = {}) {
     PROXY_HOST: "127.0.0.1",
     ...overrides,
   };
+  // Test hermetic: shell có thể export WEBAPP_PASSWORD; child sẽ thấy cả hai tên
+  // và fail-fast nếu giá trị khác INTERNAL_AUTH_SECRET.
+  delete env.WEBAPP_PASSWORD;
+  return env;
 }
 
 function spawnNode(script, env) {

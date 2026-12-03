@@ -175,8 +175,13 @@ function writeFixture(port) {
 }
 
 function startServer() {
+  // Không kế thừa WEBAPP_PASSWORD từ shell: fixture chỉ set INTERNAL_AUTH_SECRET,
+  // và shared.mjs fail-fast nếu thấy cả hai tên với giá trị khác nhau.
+  const env = { ...process.env };
+  delete env.WEBAPP_PASSWORD;
   const child = spawn(process.execPath, [`--env-file=${ENV_FILE}`, path.join(ROOT, "webapp-server.mjs")], {
     cwd: ROOT,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const logs = [];
@@ -335,7 +340,9 @@ async function main() {
   writeFixture(port);
 
   // ⚠️ `shared.mjs` đọc env LÚC MODULE LOAD ⇒ phải set trước khi import `auth.mjs`, nếu không token
-  // được ký bằng secret khác với secret của server và mọi request trả 401.
+  // được ký bằng secret khác với secret của server và mọi request trả 401. Xóa alias deprecated
+  // kế thừa từ shell để resolver không thấy hai tên khác giá trị.
+  delete process.env.WEBAPP_PASSWORD;
   process.env.INTERNAL_AUTH_SECRET = FIXTURE_PASSWORD;
   const { createSessionToken } = await import("../auth.mjs");
   const token = createSessionToken(LENDER_ADDRESS, 60 * 60 * 1000);

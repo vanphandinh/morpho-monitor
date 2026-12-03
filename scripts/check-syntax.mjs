@@ -62,9 +62,10 @@ if (fs.existsSync(webappPath)) {
       fail(`A.1: module NỘI TUYẾN (${tag.slice(0, 60)}…) ⇒ code production đó không được lint. Chuyển vào webapp-app.mjs.`);
     }
   }
-  // Tương đối (`./`) để cùng một HTML chạy được ở root lẫn subpath (/base/, /monad/);
-  // dạng tuyệt đối cũ vẫn được chấp nhận để không phá cây trước thay đổi này.
-  if (moduleTags.length > 0 && !/src="(?:\.\/|\/)webapp-app\.mjs"/.test(html)) {
+  // BẮT BUỘC tương đối (`./`) để cùng một HTML chạy được ở root lẫn subpath
+  // (/base/, /monad/). Dạng tuyệt đối cũ (`/webapp-app.mjs`) sẽ 404 khi HTML
+  // được phục vụ dưới /base/ — đúng lớp lỗi path-based này.
+  if (moduleTags.length > 0 && !/src="\.\/webapp-app\.mjs"/.test(html)) {
     fail("thẻ module phải trỏ tới ./webapp-app.mjs (route do webapp-handler.mjs phục vụ)");
   }
   const appModulePath = path.join(root, "webapp-app.mjs");

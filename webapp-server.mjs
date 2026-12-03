@@ -216,7 +216,7 @@ server.listen(PORT, "0.0.0.0", () => {
     (servingConfig.rpcVerifiedAt ? ` (verified ${servingConfig.rpcVerifiedAt})` : " (fallback tĩnh)"));
   console.log(`  👛 Lender:              ${servingConfig.lenderAddress}`);
   if (useWebappSsl) console.log(`  🔒 SSL enabled — cert: ${SSL_CERT_PATH}`);
-  else if (USE_SSL) console.log("  🔒 WEBAPP_SSL=0 — TLS do nginx terminate, webapp HTTP nội bộ.");
+  else if (USE_SSL) console.log("  🔒 webapp TLS disabled (WEBAPP_SSL) — nginx terminates TLS; webapp HTTP nội bộ.");
   console.log("");
   console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
   console.log("  Nhấn Ctrl+C để dừng");

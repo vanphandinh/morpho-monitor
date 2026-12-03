@@ -279,8 +279,10 @@ Kiểm tra tiếp các biến sau:
 - `WSS_URLS`: hành vi nhất quán với bản cũ: bỏ hẳn dòng này ⇒ dùng
   `wsRpcUrls` của Ethereum (mặc định publicnode); set `WSS_URLS=` (rỗng) ⇒
   HTTP-only.
-- `WEBAPP_PORT`, `PROXY_PORT`: phải khớp port muốn publish. Compose mới map
-  `${WEBAPP_PORT}:${WEBAPP_PORT}` và `${PROXY_PORT}:${PROXY_PORT}`.
+- `PROXY_PORT`: phải khớp port proxy muốn publish; compose mới map
+  `${PROXY_PORT}:${PROXY_PORT}`.
+- `WEBAPP_PORT`: chỉ là port nội bộ của webapp (nginx proxy tới); compose mới
+  **không** publish webapp port ra host.
 - `PROXY_RPC_URL`: chỉ set nếu proxy ở host/port khác; nếu không, để trống để
   derive từ `WEBAPP_URL` + `PROXY_PORT`.
 - `INTERNAL_AUTH_SECRET`: phải có khi bind public (webapp fail-fast nếu trống).
