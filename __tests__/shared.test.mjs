@@ -10,6 +10,7 @@ import {
   shortenAddress,
   toTtsFriendly,
   readBodyLimited,
+  webappSslEnabled,
 } from "../shared.mjs";
 import { shouldNotify, computeDrainThreshold, shouldBroadcastPresigned } from "../monitor-rules.mjs";
 import { createSessionToken, verifySessionToken, safeEqualString, requireLenderOrInternal } from "../auth.mjs";
@@ -90,6 +91,23 @@ describe("envList()", () => {
   it("undefined ⇒ fallback", () => {
     delete process.env.TEST_LIST;
     expect(envList("TEST_LIST", ["fallback"])).toEqual(["fallback"]);
+  });
+});
+
+// ============================================================
+// webappSslEnabled() — WEBAPP_SSL=0 chỉ tắt TLS của webapp
+// ============================================================
+describe("webappSslEnabled", () => {
+  it("keeps SSL when certs exist and no override is set", () => {
+    expect(webappSslEnabled({ useSsl: true, webappSsl: undefined })).toBe(true);
+  });
+  it("disables SSL for 0/false/no", () => {
+    for (const flag of ["0", "false", "no", " FALSE "]) {
+      expect(webappSslEnabled({ useSsl: true, webappSsl: flag })).toBe(false);
+    }
+  });
+  it("stays disabled when certs are absent", () => {
+    expect(webappSslEnabled({ useSsl: false, webappSsl: "1" })).toBe(false);
   });
 });
 

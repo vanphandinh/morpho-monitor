@@ -22,6 +22,7 @@ import {
   USE_SSL,
   SSL_CERT_PATH,
   SSL_KEY_PATH,
+  webappSslEnabled,
   LENDER_ADDRESS,
   PROXY_RPC_URL,
   PUBLIC_RPC_REFRESH_HOURS,
@@ -157,8 +158,11 @@ try {
 if (authMode.warning) console.warn(authMode.warning);
 
 // ---- SSL/TLS setup ----
+// nginx terminate TLS công khai ⇒ WEBAPP_SSL=0 cho webapp nghe HTTP nội bộ;
+// proxy RPC vẫn đọc USE_SSL/SSL_* độc lập.
+const useWebappSsl = webappSslEnabled();
 let sslOptions = null;
-if (USE_SSL) {
+if (useWebappSsl) {
   try {
     sslOptions = {
       cert: fs.readFileSync(SSL_CERT_PATH, "utf-8"),
@@ -171,7 +175,7 @@ if (USE_SSL) {
 }
 
 const createServer = (requestHandler) =>
-  sslOptions ? https.createServer(sslOptions, requestHandler) : http.createServer(requestHandler);
+  useWebappSsl ? https.createServer(sslOptions, requestHandler) : http.createServer(requestHandler);
 
 const handler = createRequestHandler({
   presignedPath: PRESIGNED_PATH,
@@ -198,7 +202,7 @@ const cleanupTimer = handler.startCleanupTimer();
 
 const server = createServer(handler);
 
-const proto = sslOptions ? "https" : "http";
+const proto = useWebappSsl ? "https" : "http";
 server.listen(PORT, "0.0.0.0", () => {
   console.log("╔══════════════════════════════════════════════════════════╗");
   console.log("║   Morpho Blue - Withdrawal Webapp Server               ║");
@@ -211,7 +215,8 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`  📡 Browser RPC URLs:    ${servingConfig.rpcUrls.length} endpoint(s)` +
     (servingConfig.rpcVerifiedAt ? ` (verified ${servingConfig.rpcVerifiedAt})` : " (fallback tĩnh)"));
   console.log(`  👛 Lender:              ${servingConfig.lenderAddress}`);
-  if (sslOptions) console.log(`  🔒 SSL enabled — cert: ${SSL_CERT_PATH}`);
+  if (useWebappSsl) console.log(`  🔒 SSL enabled — cert: ${SSL_CERT_PATH}`);
+  else if (USE_SSL) console.log("  🔒 WEBAPP_SSL=0 — TLS do nginx terminate, webapp HTTP nội bộ.");
   console.log("");
   console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
   console.log("  Nhấn Ctrl+C để dừng");
