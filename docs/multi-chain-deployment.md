@@ -36,6 +36,13 @@ Base/Monad vẫn nhận `/api/...`, `/webapp-app.mjs`, … như khi chạy ở r
 Base/Monad chưa bật; request tới path chưa có upstream trả 502, không làm sập
 nginx.
 
+**Challenge rate limit sau nginx:** webapp giới hạn `/api/challenge` theo địa
+chỉ socket peer (10 request/60 giây). Sau nginx, peer luôn là container nginx,
+nên toàn bộ visitor dùng chung một bucket thay vì mỗi IP một bucket. Deployment
+này chỉ phục vụ một người dùng; **không** mở cho nhiều người dùng không tin cậy
+trừ khi chỉ tin `X-Real-IP`/`X-Forwarded-For` từ mạng nội bộ của nginx và đổi
+limiter để dùng các header đó.
+
 ## 2. Chain metadata
 
 `config/chains.json` là nguồn duy nhất cho metadata công khai của chain:
@@ -68,9 +75,15 @@ tạo file với mode `600`:
 
 ```bash
 mkdir -p env
-install -m 600 /dev/null env/base.env
+install -m 600 .env.example env/base.env
 $EDITOR env/base.env
+# tương tự với env/monad.env khi bật profile monad
 ```
+
+Sửa các key sau so với template: `CHAIN_ID`, `WEBAPP_URL` (path), `WEBAPP_PORT`,
+`WEBAPP_SSL=0`, `PROXY_PORT`, `PROXY_RPC_URL`, `MARKETS_FILE`, `LENDER_ADDRESS`
+và `INTERNAL_AUTH_SECRET` riêng cho từng chain (xem bảng bên dưới). Không dùng
+chung secret giữa các chain.
 
 > Tạo `env/<chain>.env` trên host **trước** khi bật profile. Nếu bind source
 > không tồn tại, Docker tự tạo một directory tại đó và container fail với lỗi
@@ -222,9 +235,11 @@ của chain đó. Proxy trả `eth_chainId`/`net_version`/`morpho_proxyInfo` the
 - **Explorer/alert/quota theo chain.** Link tx, cảnh báo vòng đời và TTS lấy
   tên chain/explorer từ config; mỗi chain có `MAX_NOTIFICATIONS_PER_DAY` và
   `NTFY_TOPIC` riêng.
-- **Cert renewal:** nginx giữ 443; certbot `standalone` vẫn cần port 80. Cert
-  hiện tại hết hạn 2027-02-13. Quy trình renewal + deploy hook (restart nginx
-  và các container đọc cert trực tiếp) thuộc Task 8 của rollout.
+- **Cert renewal:** nginx giữ 443; certbot `standalone` vẫn cần port 80. Nếu
+  không mở được port 80, dùng DNS-01 challenge thay cho HTTP-01. Tại thời điểm
+  2026-12-03, cert hiện tại hết hạn 2027-02-13 (ngày này sẽ cũ sau mỗi lần
+  renewal). Quy trình renewal + deploy hook (restart nginx và các container đọc
+  cert trực tiếp) thuộc Task 8 của rollout.
 
 ## 7. Rollout khuyến nghị
 
