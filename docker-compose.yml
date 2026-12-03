@@ -143,8 +143,10 @@ services:
 volumes:
   # Tên volume ETH là chốt an toàn: key giữ nguyên `presigned_data`, name render
   # đúng volume đang chạy. KHÔNG đổi key/name khi recreate deployment ETH.
+  # Legacy `docker compose -p morpho` dùng volume `morpho_presigned_data`:
+  # set PRESIGNED_VOLUME_NAME trong .env khi migrate (xem docs/migration-chain-config.md).
   presigned_data:
-    name: morpho-monitor_presigned_data
+    name: ${PRESIGNED_VOLUME_NAME:-morpho-monitor_presigned_data}
   presigned_data_base:
     name: morpho-monitor_presigned_data_base
   presigned_data_monad:

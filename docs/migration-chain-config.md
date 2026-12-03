@@ -78,7 +78,7 @@ dùng `--resume`. Nếu đã dừng stack mà bước sau lỗi, script in lện
 | Kiểm chain RPC | Chỉ kiểm một endpoint | Probe `eth_chainId` **mọi** URL, loại URL sai chain | Xem log `[rpc] ... loại sai chain`; sửa danh sách nếu cần |
 | Cache public RPC | Có thể dùng cache ngắn | Cache dưới `PUBLIC_RPC_MIN_ENDPOINTS` (mặc định 4) bị bỏ qua | Không cần xoá; webapp fallback danh sách tĩnh rồi tự probe lại |
 | Explorer/alert/proxy | Hardcode Ethereum | Theo chain đã chọn | Kiểm tra link tx, alert, `eth_chainId` sau khi lên |
-| Docker | Container `morpho`, port cứng 3000/8545 | `CONTAINER_NAME`, `WEBAPP_PORT`, `PROXY_PORT` từ `.env` | Giữ nguyên project name/volume; đặt port và tên container |
+| Docker | Container `morpho`, port cứng 3000/8545 | `CONTAINER_NAME`, `WEBAPP_PORT`, `PROXY_PORT` từ `.env` | Giữ volume ETH (mục 3 nếu tên cũ khác); đặt port và tên container |
 | Registry presigned | v3/v2 | Không đổi schema; v2 đọc được, ghi lại v3 ở lần mutation sau | Backup trước; **v1 không được hỗ trợ** |
 
 Không có thay đổi dependency, không có migration SQL, và `package.json` vẫn yêu
@@ -120,7 +120,7 @@ Chạy trong thư mục compose, khi container cũ vẫn còn chạy:
 set -euo pipefail
 cd /srv/morpho-monitor
 
-# Giữ đúng project name cũ để không tạo volume rỗng.
+# Project name chỉ để tìm đúng container cũ; volume ETH được pin riêng (xem ghi chú).
 # Xem tên bằng `docker compose ls`: deployment cũ thường là `morpho`,
 # deployment mới là `morpho-monitor`. Không đoán thay bạn:
 PROJECT_NAME="${PROJECT_NAME:?đặt PROJECT_NAME đúng theo docker compose ls}"
@@ -161,11 +161,13 @@ Lưu ý:
 
 - `.env` chứa secret; giữ backup ngoài repo và không commit thư mục backup.
 - Không chạy `docker compose down -v`; `-v` sẽ xoá volume registry.
-- Ghi lại **project name** và **volume name**. Compose hiện tại pin
-  `name: morpho-monitor`, nên deployment mới dùng mặc định. Nếu deployment cũ
-  thực sự chạy dưới project khác (ví dụ `docker compose -p morpho ...`), tiếp
-  tục dùng đúng project đó; đổi project name sẽ tạo volume rỗng và deployment
-  mới sẽ không thấy bundle cũ.
+- Ghi lại **project name** và **volume name**. Compose pin volume ETH thành
+  `morpho-monitor_presigned_data`, độc lập với project name. Nếu deployment cũ
+  dùng volume tên khác (thường `morpho_presigned_data` khi chạy
+  `docker compose -p morpho ...`), thêm vào `.env` trước khi start:
+  `PRESIGNED_VOLUME_NAME=morpho_presigned_data`. Bỏ override này sẽ khiến
+  container mount volume mặc định (thường rỗng với deployment cũ) và không thấy
+  bundle cũ; đổi project name **không** làm mất volume.
 
 Kiểm tra registry trước khi migrate:
 
@@ -186,6 +188,7 @@ fi
 
 ```bash
 cd /srv/morpho-monitor
+# Project name chỉ để chọn đúng container cũ; volume do PRESIGNED_VOLUME_NAME quyết định.
 # Deployment mới: morpho-monitor. Deployment cũ dùng -p morpho: đổi thành PROJECT_NAME=morpho.
 PROJECT_NAME=morpho-monitor
 docker compose -p "$PROJECT_NAME" down
@@ -289,6 +292,9 @@ Kiểm tra tiếp các biến sau:
   `${PROXY_PORT}:${PROXY_PORT}`.
 - `WEBAPP_PORT`: chỉ là port nội bộ của webapp (nginx proxy tới); compose mới
   **không** publish webapp port ra host.
+- `WEBAPP_SSL`: đặt `0` khi nginx terminate TLS (deployment compose mới).
+  `SSL_CERT_PATH`/`SSL_KEY_PATH` vẫn cần cho proxy RPC; nếu thiếu `WEBAPP_SSL=0`,
+  webapp sẽ serve HTTPS nội bộ và nginx proxy `http://` trả 502.
 - `PROXY_RPC_URL`: chỉ set nếu proxy ở host/port khác; nếu không, để trống để
   derive từ `WEBAPP_URL` + `PROXY_PORT`.
 - `INTERNAL_AUTH_SECRET`: phải có khi bind public (webapp fail-fast nếu trống).
@@ -423,22 +429,23 @@ Nếu bản mới fail trước khi ghi gì vào registry:
 
 ```bash
 cd /srv/morpho-monitor
-# Deployment cũ dùng -p morpho: đổi thành PROJECT_NAME=morpho (giữ đúng volume cũ).
+# Deployment cũ dùng -p morpho: đổi PROJECT_NAME=morpho để chọn đúng container.
+# Volume vẫn lấy theo PRESIGNED_VOLUME_NAME trong .env (xem mục 3).
 PROJECT_NAME=morpho-monitor
 docker compose -p "$PROJECT_NAME" down
 git switch --detach da1c3f4
 docker compose -p "$PROJECT_NAME" up -d --build
 ```
 
-(Compose file pin `name: morpho-monitor`. Nếu deployment cũ của bạn thực sự
-chạy dưới project khác, đặt `PROJECT_NAME` đúng project đó trong mọi lệnh
-compose để giữ đúng volume; đổi project name sẽ tạo volume rỗng.)
+(Compose pin volume ETH. Nếu volume cũ tên khác, giữ
+`PRESIGNED_VOLUME_NAME=morpho_presigned_data` trong `.env` khi rollback. Đổi
+project name không đổi volume.)
 
 Nếu chỉ muốn dùng lại image cũ đã tag, lấy đúng tên image compose đang dùng
 rồi retag image cũ về tên đó:
 
 ```bash
-# Giữ PROJECT_NAME như block rollback ở trên (morpho cho deployment cũ).
+# Giữ PROJECT_NAME và PRESIGNED_VOLUME_NAME như block rollback ở trên.
 PROJECT_NAME=morpho-monitor
 IMAGE=$(docker compose -p "$PROJECT_NAME" config --images | head -1)
 OLD_ID=$(cat /srv/backup/migrate-<STAMP>/image-id.txt)
@@ -463,7 +470,7 @@ Nếu registry thực tế là v2, bản mới đọc được và ghi lại v3;
 | `PUBLIC_RPC_URLS đang trống` | Không có URL browser hợp lệ | Để trống để dùng chain config, hoặc set URL key-less https |
 | Webapp fail vì URL có credential | `PUBLIC_RPC_URLS` chứa API key | Bỏ URL đó khỏi danh sách browser; key chỉ nằm trong `RPC_URLS` |
 | Container thứ hai không start | Trùng `CONTAINER_NAME`/project/port | Đặt `CONTAINER_NAME`, `WEBAPP_PORT`, `PROXY_PORT` khác nhau |
-| Không thấy bundle cũ | Đổi compose project name ⇒ volume mới | Dùng đúng `-p`/project cũ; kiểm tra `docker volume ls` |
+| Không thấy bundle cũ | Container mount volume mặc định thay vì volume cũ | Set `PRESIGNED_VOLUME_NAME` đúng tên volume cũ trong `.env`; kiểm tra `docker volume ls` |
 | `Presigned registry must use version 3 (or legacy version 2)` | Registry v1/bare bundle | Không start bản mới; giữ image cũ và ký lại registry v2/v3 |
 | WSS không chạy | `WSS_URLS=` rỗng | Đây là HTTP-only có chủ ý; bỏ dòng để dùng WSS của chain |
 
@@ -471,8 +478,10 @@ Nếu registry thực tế là v2, bản mới đọc được và ghi lại v3;
 
 - [ ] Không còn bundle `broadcasting`; không có tab đang ký dở.
 - [ ] Đã backup `.env`, `config/`, `/app/data`, image cũ, project/volume name.
+- [ ] Nếu volume ETH cũ tên khác, `.env` có `PRESIGNED_VOLUME_NAME` đúng tên cũ.
 - [ ] Đã `git pull` đúng `main`; `config/chains.json` có trên host.
 - [ ] `.env` có `CHAIN_ID`, `CHAIN_CONFIG_FILE`, `CONTAINER_NAME`; `MORPHO_BLUE_ADDRESS` trống hoặc đúng chain.
+- [ ] `.env` có `WEBAPP_SSL=0` nếu webapp chạy sau nginx.
 - [ ] `RPC_URLS` toàn endpoint đúng chain; `PUBLIC_RPC_URLS` key-less.
 - [ ] `docker compose build --pull` và `docker compose --profile debug build probe`; probe RPC xanh.
 - [ ] Stack start; log có chain đúng và số RPC active > 0.

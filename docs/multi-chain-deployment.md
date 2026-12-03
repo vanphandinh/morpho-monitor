@@ -215,9 +215,11 @@ của chain đó. Proxy trả `eth_chainId`/`net_version`/`morpho_proxyInfo` the
 
 - **ETH identity là bất biến.** Service `morpho`, container `${CONTAINER_NAME:-morpho}`,
   volume key `presigned_data` và tên volume thật
-  `morpho-monitor_presigned_data` phải giữ nguyên. Khi recreate deployment ETH,
-  kiểm tra container mới vẫn mount đúng volume đó — không có fallback volume
-  rỗng.
+  `morpho-monitor_presigned_data` phải giữ nguyên. Ngoại lệ duy nhất là migration
+  legacy đã set `PRESIGNED_VOLUME_NAME` đúng volume cũ (xem
+  [migration-chain-config.md](./migration-chain-config.md)). Khi recreate
+  deployment ETH, kiểm tra container mới vẫn mount đúng volume đó — không có
+  fallback volume rỗng.
 - **Không bao giờ `docker compose down -v`.** Lệnh đó xóa toàn bộ volume, gồm
   registry presigned và market auto của mọi chain.
 - **Không dùng `--remove-orphans`.** Service của profile không bật vẫn được
