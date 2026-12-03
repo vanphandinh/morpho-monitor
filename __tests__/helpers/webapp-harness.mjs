@@ -436,8 +436,16 @@ export function createFakeApi(fixtures = {}) {
      * trả fixture. Dùng để dựng "một lần 503 thoáng qua rồi tự lành" (chẩn đoán 2026-09-26).
      */
     failures = {},
+    /**
+     * Tiền tố công khai khi webapp chạy dưới subpath (`/base`, `/monad`) — khớp
+     * `basePath` trong config. Mặc định `""` giữ nguyên mọi test cũ. `calls[].url`
+     * vẫn ghi URL ĐẦY ĐỦ; route + failure khớp trên path ĐÃ BỎ tiền tố, nên test
+     * dùng cùng khoá `/api/...` cho cả root lẫn subpath.
+     */
+    basePath = "",
   } = fixtures;
 
+  const base = typeof basePath === "string" ? basePath.replace(/\/+$/, "") : "";
   const calls = [];
   const remainingFailures = new Map(
     Object.entries(failures).map(([path, spec]) => [path, { status: spec.status ?? 503, times: spec.times ?? 1 }])
@@ -465,7 +473,10 @@ export function createFakeApi(fixtures = {}) {
       body: requestBody,
       authorization: init.headers?.Authorization ?? init.headers?.authorization ?? null,
     });
-    const pathOnly = String(url).split("?")[0];
+    const pathOnlyRaw = String(url).split("?")[0];
+    const pathOnly = base && pathOnlyRaw.startsWith(`${base}/`)
+      ? pathOnlyRaw.slice(base.length)
+      : pathOnlyRaw;
     const failure = remainingFailures.get(pathOnly);
     if (failure && failure.times > 0) {
       failure.times -= 1;
@@ -551,7 +562,10 @@ export async function loadWebapp({
 
   const fetchImpl = async (url, init) => {
     const target = String(url);
-    const source = target.startsWith("/api") ? api : rpc;
+    // Subpath (/base/api/..., /monad/api/...) vẫn là API — route theo đoạn `/api/`
+    // chứ không theo tiền tố đầu chuỗi. RPC là URL tuyệt đối tới proxy, không khớp.
+    const isApi = /(?:^|\/)api\//.test(target);
+    const source = isApi ? api : rpc;
     const response = await source.fetch(target, init);
     record(source.calls);
     return response;

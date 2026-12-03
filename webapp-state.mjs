@@ -11,10 +11,20 @@
  * Được phục vụ công khai: KHÔNG chứa secret (xem CLAUDE.md, M2).
  */
 
+import { createWebappPaths } from "./webapp-base-path.mjs";
+
 // ============================================================
 // CONFIG (injected by server via window.MORPHO_CONFIG)
 // ============================================================
 export const CFG = window.MORPHO_CONFIG || {};
+
+// Multi-chain nginx paths: mọi request API và khoá storage đi qua helper này.
+// Root ("") giữ nguyên "/api/..." và "morpho-*" cũ; "/base" ⇒ "/base/api/..." và
+// "morpho-base-*". Config cũ không có `basePath` ⇒ normalize(undefined) = "".
+const webappPaths = createWebappPaths(CFG.basePath);
+export const BASE_PATH = webappPaths.basePath;
+export const apiUrl = webappPaths.apiUrl;
+export const storageKey = webappPaths.storageKey;
 
 export const SERVER_MARKETS = Array.isArray(CFG.markets) ? CFG.markets : [];
 

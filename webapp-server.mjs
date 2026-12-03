@@ -180,6 +180,7 @@ const handler = createRequestHandler({
   appScript,
   logicScript,
   scripts: {
+    "webapp-base-path.mjs": browserModule("webapp-base-path.mjs"),
     "webapp-render.mjs": browserModule("webapp-render.mjs"),
     "webapp-wallet.mjs": browserModule("webapp-wallet.mjs"),
     "webapp-state.mjs": browserModule("webapp-state.mjs"),

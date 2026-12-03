@@ -56,6 +56,18 @@ describe("buildWebappConfig (A3)", () => {
     expect(config.claimRecoveryMs).toBe(RECOVERY_THRESHOLD_MS);
   });
 
+  it("basePath: mặc định của env test là root, override /base được normalize", () => {
+    const baseDeps = {
+      markets: [MARKET],
+      lenderAddress: LENDER,
+      publicRpcUrls: ["https://rpc.example.com"],
+    };
+    // WEBAPP_URL mặc định trong test = http://localhost:3000 ⇒ root.
+    expect(buildWebappConfig(baseDeps).basePath).toBe("");
+    expect(buildWebappConfig({ ...baseDeps, basePath: "/base" }).basePath).toBe("/base");
+    expect(buildWebappConfig({ ...baseDeps, basePath: "/base/" }).basePath).toBe("/base");
+  });
+
   it("C3: thiếu/zero LENDER_ADDRESS → fail-fast với hướng dẫn tiếng Việt", () => {
     for (const lenderAddress of ["", "   ", "0x0000000000000000000000000000000000000000", "not-an-address"]) {
       expect(() => buildWebappConfig({ markets: [MARKET], lenderAddress })).toThrow(/LENDER_ADDRESS/);
@@ -119,6 +131,11 @@ describe("webapp.html hygiene (M2)", () => {
       expect(source).not.toMatch(/core\.chainstack\.com\//);
       expect(source).not.toMatch(/onfinality\.io\/rpc\?apikey=/);
     }
+  });
+
+  it("không fetch tuyệt đối /api/... — subpath (/base, /monad) sẽ 404", () => {
+    // URL API phải đi qua apiUrl() (webapp-state.mjs) để giữ basePath.
+    expect(webapp).not.toMatch(/fetch\(\s*["'`]\/api\//);
   });
 
   it("dùng CFG.rpcUrls do server inject, không hardcode fallback Ethereum", () => {

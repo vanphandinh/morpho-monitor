@@ -8,7 +8,7 @@
 
 import { broadcastingAgeMinutes, formatApyPercent, isClaimOverdue, retryTransient, shortenAddr, wadToPercent } from "./webapp-logic.mjs";
 import { esc, formatToken, row } from "./webapp-render.mjs";
-import { CLAIM_RECOVERY_MS, EXPLORER_NAME, state } from "./webapp-state.mjs";
+import { apiUrl, CLAIM_RECOVERY_MS, EXPLORER_NAME, state } from "./webapp-state.mjs";
 import { clearSession, getAuthHeaders, isAuthenticated, showPresignError, showPresignSuccess, updateAuthUI } from "./webapp-shell.mjs";
 
 // ============================================================
@@ -22,7 +22,7 @@ export async function refreshPresignOverview() {
   section.style.display = "block";
   const outcome = await retryTransient(async () => {
     try {
-      const resp = await fetch("/api/overview", { headers: { ...getAuthHeaders() } });
+      const resp = await fetch(apiUrl("/api/overview"), { headers: { ...getAuthHeaders() } });
       if (resp.status === 401) return { unauthorized: true };
       if (!resp.ok) return { retry: resp.status >= 500, failure: `HTTP ${resp.status}` };
       return { data: await resp.json() };
@@ -150,7 +150,7 @@ export async function fetchExistingBundle() {
   }
   const outcome = await retryTransient(async () => {
     try {
-      const resp = await fetch(`/api/presign?market=${encodeURIComponent(state.marketId)}`, {
+      const resp = await fetch(apiUrl(`/api/presign?market=${encodeURIComponent(state.marketId)}`), {
         headers: { ...getAuthHeaders() },
       });
       if (resp.status === 401) return { unauthorized: true };
@@ -281,7 +281,7 @@ export async function deleteTierFromBundle(nonce, index) {
   try {
     // Bắt buộc kèm nonce: API từ chối (400) khi market có nhiều rung mà thiếu
     // nonce — nếu không, nó sửa rung nonce thấp nhất, có thể khác rung đang xem (F3/R2).
-    const resp = await fetch(`/api/presign?market=${encodeURIComponent(state.marketId)}&nonce=${encodeURIComponent(nonce)}&tier=${index}`, {
+    const resp = await fetch(apiUrl(`/api/presign?market=${encodeURIComponent(state.marketId)}&nonce=${encodeURIComponent(nonce)}&tier=${index}`), {
       method: "DELETE",
       headers: { ...getAuthHeaders() },
     });
@@ -325,7 +325,7 @@ export async function deleteRungFromBundle(nonce) {
 
   try {
     // Kèm `nonce` mà KHÔNG kèm `tier`: API xoá đúng rung đó (nhánh rung-scoped của DELETE).
-    const resp = await fetch(`/api/presign?market=${encodeURIComponent(state.marketId)}&nonce=${encodeURIComponent(nonce)}`, {
+    const resp = await fetch(apiUrl(`/api/presign?market=${encodeURIComponent(state.marketId)}&nonce=${encodeURIComponent(nonce)}`), {
       method: "DELETE",
       headers: { ...getAuthHeaders() },
     });
@@ -356,7 +356,7 @@ export async function deleteBundle() {
   if (!confirm("Bạn có chắc muốn xóa toàn bộ bundle đã ký trên server?\n\nHành động này không thể hoàn tác.")) return;
 
   try {
-    const resp = await fetch(`/api/presign?market=${encodeURIComponent(state.marketId)}`, {
+    const resp = await fetch(apiUrl(`/api/presign?market=${encodeURIComponent(state.marketId)}`), {
       method: "DELETE",
       headers: { ...getAuthHeaders() },
     });

@@ -9,7 +9,7 @@
 import { encodeFunctionData, formatUnits, parseUnits } from "viem";
 import { retryTransient, stepNonce } from "./webapp-logic.mjs";
 import { esc } from "./webapp-render.mjs";
-import { CHAIN, CHAIN_ID, MORPHO_ABI, MORPHO_BLUE, state } from "./webapp-state.mjs";
+import { apiUrl, CHAIN, CHAIN_ID, MORPHO_ABI, MORPHO_BLUE, state } from "./webapp-state.mjs";
 import { clearSession, getAuthHeaders, getProxyUrl, isAuthenticated, showPresignError, showPresignSuccess, updateAuthUI } from "./webapp-shell.mjs";
 import { fetchExistingBundle, refreshPresignOverview, renderPresignWithdrawAllInfo } from "./webapp-presign-bundles.mjs";
 
@@ -567,7 +567,7 @@ function updateSignButton() {
 async function readCapturedTxs() {
   const outcome = await retryTransient(async () => {
     try {
-      const resp = await fetch("/api/captured", { headers: { ...getAuthHeaders() } });
+      const resp = await fetch(apiUrl("/api/captured"), { headers: { ...getAuthHeaders() } });
       if (!resp.ok) return { retry: resp.status >= 500, failure: `HTTP ${resp.status}` };
       const data = await resp.json();
       return { data: Array.isArray(data?.txs) ? data.txs : null };
@@ -785,7 +785,7 @@ export async function signAllTiers() {
   // sẽ expired. Đây là pattern chủ đích (không biết trước market nào
   // trigger), nên chỉ cảnh báo + xác nhận, không chặn cứng.
   try {
-    const ovResp = await fetch("/api/overview", { headers: { ...getAuthHeaders() } });
+    const ovResp = await fetch(apiUrl("/api/overview"), { headers: { ...getAuthHeaders() } });
     if (ovResp.ok) {
       const ov = await ovResp.json();
       const contenders = (ov.rounds || [])
@@ -1165,7 +1165,7 @@ export async function saveToServer() {
 
   try {
     // Gửi metadata đến proxy (localhost:8545) — proxy ghép với signed tx đã capture
-    const resp = await fetch("/api/bundle", {
+    const resp = await fetch(apiUrl("/api/bundle"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

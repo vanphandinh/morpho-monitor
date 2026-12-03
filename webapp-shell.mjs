@@ -6,12 +6,12 @@
  */
 
 import { getCompatibilityMessage } from "./webapp-wallet.mjs";
-import { SERVER_PROXY_RPC_URL, RPC_VERIFIED_AT, RPC_REFRESH_HOURS, state } from "./webapp-state.mjs";
+import { SERVER_PROXY_RPC_URL, RPC_VERIFIED_AT, RPC_REFRESH_HOURS, state, storageKey } from "./webapp-state.mjs";
 
 // Auth state
-let sessionToken = sessionStorage.getItem("morpho-session-token") || null;
+let sessionToken = sessionStorage.getItem(storageKey("session-token")) || null;
 
-let sessionExpiresAt = sessionStorage.getItem("morpho-session-expires") || null;
+let sessionExpiresAt = sessionStorage.getItem(storageKey("session-expires")) || null;
 
 // ============================================================
 // BANNER (lỗi / kết quả) — dùng chung cho cả 3 tab
@@ -52,15 +52,15 @@ export function getAuthHeaders() {
 export function saveSession(token, expiresAt) {
   sessionToken = token;
   sessionExpiresAt = new Date(expiresAt).getTime().toString();
-  sessionStorage.setItem("morpho-session-token", token);
-  sessionStorage.setItem("morpho-session-expires", sessionExpiresAt);
+  sessionStorage.setItem(storageKey("session-token"), token);
+  sessionStorage.setItem(storageKey("session-expires"), sessionExpiresAt);
 }
 
 export function clearSession() {
   sessionToken = null;
   sessionExpiresAt = null;
-  sessionStorage.removeItem("morpho-session-token");
-  sessionStorage.removeItem("morpho-session-expires");
+  sessionStorage.removeItem(storageKey("session-token"));
+  sessionStorage.removeItem(storageKey("session-expires"));
   updateAuthUI();
 }
 

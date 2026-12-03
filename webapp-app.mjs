@@ -19,7 +19,7 @@
 import { createWalletClient, custom } from "viem";
 import { getWalletProviderName } from "./webapp-wallet.mjs";
 import { esc } from "./webapp-render.mjs";
-import { CHAIN, CHAIN_HEX, CHAIN_ID, CHAIN_NAME, EXPLORER_URL, MORPHO_BLUE, NATIVE_CURRENCY, RPC_URLS, SERVER_LENDER_ADDRESS, SERVER_MARKETS, state } from "./webapp-state.mjs";
+import { apiUrl, CHAIN, CHAIN_HEX, CHAIN_ID, CHAIN_NAME, EXPLORER_URL, MORPHO_BLUE, NATIVE_CURRENCY, RPC_URLS, SERVER_LENDER_ADDRESS, SERVER_MARKETS, state, storageKey } from "./webapp-state.mjs";
 import { clearSession, getProxyUrl, hideError, renderRpcVerifiedNote, renderWalletCompatibility, saveSession, showError, showPresignError, showPresignSuccess, showTxResult, updateAuthUI } from "./webapp-shell.mjs";
 import { createRpcClient, fetchAllData, initMarketSwitcher, renderMarketInfo, renderPosition, switchMarket } from "./webapp-overview.mjs";
 import { deleteBundle, deleteRungFromBundle, deleteTierFromBundle, fetchExistingBundle, refreshPresignOverview, renderPresignMarketInfo, renderPresignPosition } from "./webapp-presign-bundles.mjs";
@@ -48,7 +48,7 @@ async function signIn() {
 
   try {
     // 1. Get challenge from server
-    const challengeResp = await fetch("/api/challenge");
+    const challengeResp = await fetch(apiUrl("/api/challenge"));
     const challengeData = await challengeResp.json();
     if (!challengeData.ok) {
       throw new Error(challengeData.error || "Failed to get challenge");
@@ -63,7 +63,7 @@ async function signIn() {
 
     // 3. Submit signature to server
     btnSignIn.textContent = "⏳ Đang xác thực...";
-    const authResp = await fetch("/api/auth", {
+    const authResp = await fetch(apiUrl("/api/auth"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -126,7 +126,7 @@ let walletHandlersProvider = null;
 // ============================================================
 // WALLET REMEMBER (refresh không phải bấm "Kết Nối Ví" lại)
 // ============================================================
-const WALLET_ACCOUNT_KEY = "morpho-wallet-account";
+const WALLET_ACCOUNT_KEY = storageKey("wallet-account");
 
 /** Ghi nhớ ví đã kết nối (lowercase) để lần mở trang sau tự khôi phục im lặng. */
 function rememberWalletAccount(account) {
