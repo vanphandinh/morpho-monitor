@@ -13,7 +13,7 @@ import {
   webappSslEnabled,
 } from "../shared.mjs";
 import { shouldNotify, computeDrainThreshold, shouldBroadcastPresigned } from "../monitor-rules.mjs";
-import { createSessionToken, verifySessionToken, safeEqualString, requireLenderOrInternal } from "../auth.mjs";
+import { createSessionToken, verifySessionToken, safeEqualString, requireLenderOrInternal, basicAuthHeader } from "../auth.mjs";
 
 
 // ============================================================
@@ -624,6 +624,16 @@ describe("safeEqualString()", () => {
     expect(verifySessionToken(token).address).toBe("0xtiming");
     const [payload, hmac] = token.split(".");
     expect(verifySessionToken(`${payload}.${hmac.slice(0, -1)}x`)).toBeNull();
+  });
+});
+
+// ============================================================
+// basicAuthHeader() — header Basic nội bộ webapp ↔ proxy
+// ============================================================
+describe("basicAuthHeader()", () => {
+  it("giữ đúng format Basic base64(':' + secret)", () => {
+    expect(basicAuthHeader("proxy-secret"))
+      .toBe("Basic " + Buffer.from(":proxy-secret").toString("base64"));
   });
 });
 

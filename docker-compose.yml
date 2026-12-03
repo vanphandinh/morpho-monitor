@@ -16,7 +16,7 @@ services:
     <<: *morpho-common
     container_name: ${CONTAINER_NAME:-morpho}
     ports:
-      - "${PROXY_PORT:-8545}:${PROXY_PORT:-8545}"     # proxy RPC (public) — capture gated by lender sender check
+      - "${PROXY_PORT:-8545}:${PROXY_PORT:-8545}"     # proxy RPC (public) — capture chỉ nhận tx từ lender
     volumes:
       - ./.env:/app/.env:ro
       - ./config:/app/config:ro
@@ -32,6 +32,7 @@ services:
     <<: *morpho-common
     profiles: ["base"]
     container_name: morpho-base
+    # 8546/3001 phải khớp PROXY_PORT/WEBAPP_PORT trong env/base.env.
     ports:
       - "8546:8546"
     volumes:
@@ -46,6 +47,7 @@ services:
     <<: *morpho-common
     profiles: ["monad"]
     container_name: morpho-monad
+    # 8547/3002 phải khớp PROXY_PORT/WEBAPP_PORT trong env/monad.env.
     ports:
       - "8547:8547"
     volumes:
@@ -139,7 +141,7 @@ services:
       - ./scripts:/app/scripts:ro
 
 volumes:
-  # ETH volume name is the safety pin: key giữ nguyên `presigned_data`, name render
+  # Tên volume ETH là chốt an toàn: key giữ nguyên `presigned_data`, name render
   # đúng volume đang chạy. KHÔNG đổi key/name khi recreate deployment ETH.
   presigned_data:
     name: morpho-monitor_presigned_data

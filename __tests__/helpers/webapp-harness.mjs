@@ -30,6 +30,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { decodeFunctionData, encodeFunctionResult, toFunctionSelector } from "viem";
 import { installBrowserEnv, readWebappHtml } from "./dom-stub.mjs";
+import { normalizeBasePath } from "../../webapp-base-path.mjs";
 
 // ── ABI tối thiểu của phía RPC giả (định dạng dây dẫn, không phải logic production) ──────────
 const ID_TO_MARKET_PARAMS = [{
@@ -445,7 +446,7 @@ export function createFakeApi(fixtures = {}) {
     basePath = "",
   } = fixtures;
 
-  const base = typeof basePath === "string" ? basePath.replace(/\/+$/, "") : "";
+  const base = normalizeBasePath(basePath ?? "");
   const calls = [];
   const remainingFailures = new Map(
     Object.entries(failures).map(([path, spec]) => [path, { status: spec.status ?? 503, times: spec.times ?? 1 }])
@@ -560,11 +561,12 @@ export async function loadWebapp({
     calls.length = 0;
   };
 
+  // Dùng lại helper production thay vì tự chuẩn hoá base path trong harness.
+  const basePath = normalizeBasePath(config?.basePath ?? "");
   const fetchImpl = async (url, init) => {
     const target = String(url);
     // Chỉ route API theo đúng basePath đã cấu hình (`/api/...` hoặc `/base/api/...`),
     // không theo "URL nào chứa /api/" — RPC tuyệt đối tới proxy có thể vô tình khớp.
-    const basePath = typeof config?.basePath === "string" ? config.basePath.replace(/\/+$/, "") : "";
     const isApi = target.startsWith(`${basePath}/api/`);
     const source = isApi ? api : rpc;
     const response = await source.fetch(target, init);

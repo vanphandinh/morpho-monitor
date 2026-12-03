@@ -32,6 +32,20 @@ export function normalizeBasePath(value) {
   return `/${parts.join("/")}`;
 }
 
+/**
+ * Suy base path từ URL công khai của webapp (`WEBAPP_URL`).
+ * Root `/` trả `""`; `/base/` trả `"/base"`.
+ */
+export function deriveBasePath(webappUrl) {
+  let url;
+  try {
+    url = new URL(webappUrl);
+  } catch {
+    throw new Error(`WEBAPP_URL không hợp lệ: ${webappUrl}`);
+  }
+  return normalizeBasePath(url.pathname);
+}
+
 export function createWebappPaths(basePath) {
   const normalized = normalizeBasePath(basePath);
   const slug = normalized.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase();

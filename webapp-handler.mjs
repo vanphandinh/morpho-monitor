@@ -18,7 +18,7 @@ import {
   readBodyLimited,
 } from "./shared.mjs";
 import { LOCK_STALE } from "./file-lock.mjs";
-import { createSessionToken, verifyToken, checkInternalSecret } from "./auth.mjs";
+import { createSessionToken, verifyToken, checkInternalSecret, basicAuthHeader } from "./auth.mjs";
 import {
   requireConfiguredMarket,
   MARKET_INPUT_INVALID,
@@ -27,7 +27,8 @@ import {
 import { readRegistry, updateRegistry, registrySummary, marketBundles, nonceRounds, bundleKey, bundleBelongsToLender, normalizeLenderAddress, ACTIVE_CLAIM_CONFLICT } from "./presigned-store.mjs";
 import { verifyPresignedBundle } from "./presign-verify.mjs";
 
-// Rate limit for /api/challenge: max 10 requests per minute per IP
+// Rate limit cho /api/challenge: tối đa 10 request/phút mỗi socket peer
+// (sau nginx, socket peer là container nginx — cả deployment dùng chung bucket).
 const CHALLENGE_RATE_LIMIT_WINDOW_MS = 60_000;
 const CHALLENGE_RATE_LIMIT_MAX = 10;
 const CLEANUP_INTERVAL_MS = 2 * 60 * 1000;
@@ -329,9 +330,7 @@ export function createRequestHandler({
         return;
       }
       try {
-        const authHeader = internalAuthSecret
-          ? "Basic " + Buffer.from(":" + internalAuthSecret).toString("base64")
-          : null;
+        const authHeader = internalAuthSecret ? basicAuthHeader(internalAuthSecret) : null;
         const proxyResp = await fetchImpl(`${proxyUrl}/bundle`, {
           method: "POST",
           headers: {
@@ -360,9 +359,7 @@ export function createRequestHandler({
         return;
       }
       try {
-        const authHeader = internalAuthSecret
-          ? "Basic " + Buffer.from(":" + internalAuthSecret).toString("base64")
-          : null;
+        const authHeader = internalAuthSecret ? basicAuthHeader(internalAuthSecret) : null;
         const proxyResp = await fetchImpl(`${proxyUrl}/captured`, {
           headers: authHeader ? { Authorization: authHeader } : {},
         });

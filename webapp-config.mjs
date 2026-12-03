@@ -24,23 +24,9 @@ import {
   WEBAPP_URL,
 } from "./shared.mjs";
 import { RECOVERY_THRESHOLD_MS } from "./presigned-broadcast.mjs";
-import { normalizeBasePath } from "./webapp-base-path.mjs";
+import { deriveBasePath, normalizeBasePath } from "./webapp-base-path.mjs";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
-
-/**
- * Base path của webapp suy từ `WEBAPP_URL` (pathname). Root (`/`) ⇒ `""` để mọi
- * URL/khoá storage giữ nguyên hành vi cũ; `/base/` ⇒ `"/base"`.
- */
-export function deriveBasePath(webappUrl) {
-  let url;
-  try {
-    url = new URL(webappUrl);
-  } catch {
-    throw new Error(`WEBAPP_URL không hợp lệ: ${webappUrl}`);
-  }
-  return normalizeBasePath(url.pathname);
-}
 
 /**
  * Build `window.MORPHO_CONFIG`. Fail fast (thông báo tiếng Việt) khi thiếu

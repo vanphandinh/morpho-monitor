@@ -90,6 +90,14 @@ export function checkInternalSecret(req) {
 }
 
 /**
+ * Tạo header Basic nội bộ từ `INTERNAL_AUTH_SECRET` (user rỗng, password = secret).
+ * Giữ nguyên format `Basic base64(":" + secret)` cho webapp ↔ proxy.
+ */
+export function basicAuthHeader(secret) {
+  return "Basic " + Buffer.from(":" + secret).toString("base64");
+}
+
+/**
  * Authorize proxy HTTP APIs (/bundle, /captured): internal Basic OR Bearer whose
  * embedded address matches lenderAddress.
  * @returns {{ ok: true, kind: "internal"|"bearer", session?: object } | { ok: false }}

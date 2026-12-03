@@ -1,6 +1,5 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { normalizeBasePath, createWebappPaths } from "../webapp-base-path.mjs";
-import { deriveBasePath } from "../webapp-config.mjs";
+import { normalizeBasePath, createWebappPaths, deriveBasePath } from "../webapp-base-path.mjs";
 import { createFakeApi, loadWebapp, webappConfig, DEFAULT_LENDER } from "./helpers/webapp-harness.mjs";
 
 describe("normalizeBasePath", () => {

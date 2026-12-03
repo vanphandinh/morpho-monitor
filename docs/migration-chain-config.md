@@ -159,9 +159,11 @@ Lưu ý:
 
 - `.env` chứa secret; giữ backup ngoài repo và không commit thư mục backup.
 - Không chạy `docker compose down -v`; `-v` sẽ xoá volume registry.
-- Ghi lại **project name** và **volume name**. Nếu trước đây chạy
-  `docker compose -p morpho ...`, tiếp tục dùng đúng `-p morpho`; đổi project
-  name sẽ tạo volume rỗng và deployment mới sẽ không thấy bundle cũ.
+- Ghi lại **project name** và **volume name**. Compose hiện tại pin
+  `name: morpho-monitor`, nên deployment mới dùng mặc định. Nếu deployment cũ
+  thực sự chạy dưới project khác (ví dụ `docker compose -p morpho ...`), tiếp
+  tục dùng đúng project đó; đổi project name sẽ tạo volume rỗng và deployment
+  mới sẽ không thấy bundle cũ.
 
 Kiểm tra registry trước khi migrate:
 
@@ -415,22 +417,24 @@ Nếu bản mới fail trước khi ghi gì vào registry:
 
 ```bash
 cd /srv/morpho-monitor
-docker compose -p morpho down
+docker compose down
 git switch --detach da1c3f4
-docker compose -p morpho up -d --build
+docker compose up -d --build
 ```
 
-(Đổi `morpho` nếu compose project của bạn khác.)
+(Compose file pin `name: morpho-monitor`. Nếu deployment cũ của bạn thực sự
+chạy dưới project khác, thêm `-p <project-cũ>` vào mọi lệnh compose để giữ đúng
+volume; đổi project name sẽ tạo volume rỗng.)
 
 Nếu chỉ muốn dùng lại image cũ đã tag, lấy đúng tên image compose đang dùng
 rồi retag image cũ về tên đó:
 
 ```bash
-IMAGE=$(docker compose -p morpho config --images | head -1)
+IMAGE=$(docker compose config --images | head -1)
 OLD_ID=$(cat /srv/backup/migrate-<STAMP>/image-id.txt)
 docker tag "$OLD_ID" "$IMAGE"
-docker compose -p morpho down
-docker compose -p morpho up -d --no-build
+docker compose down
+docker compose up -d --no-build
 ```
 
 Bản `da1c3f4` đã dùng cùng registry v3, nên rollback **không cần restore data**;

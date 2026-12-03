@@ -249,15 +249,18 @@ export function webappSslEnabled({ useSsl = USE_SSL, webappSsl = process.env.WEB
 
 // ---- Webapp Auth ----
 export function resolveInternalAuthSecret({ current, legacy } = {}) {
-  if (current !== undefined && legacy !== undefined && current !== legacy) {
+  // Dòng `WEBAPP_PASSWORD=` rỗng là tên key còn sót lại, không phải giá trị.
+  // Coi như absent để `INTERNAL_AUTH_SECRET` một mình vẫn khởi động được.
+  const effectiveLegacy = legacy === "" ? undefined : legacy;
+  if (current !== undefined && effectiveLegacy !== undefined && current !== effectiveLegacy) {
     throw new Error(
       "❌ INTERNAL_AUTH_SECRET và WEBAPP_PASSWORD (deprecated) cùng được set nhưng khác giá trị.\n" +
       "   → Chỉ giữ INTERNAL_AUTH_SECRET (cùng giá trị với WEBAPP_PASSWORD cũ), rồi xóa WEBAPP_PASSWORD."
     );
   }
   return {
-    secret: current ?? legacy ?? "",
-    legacyUsed: current === undefined && legacy !== undefined,
+    secret: current ?? effectiveLegacy ?? "",
+    legacyUsed: current === undefined && effectiveLegacy !== undefined,
   };
 }
 
@@ -266,7 +269,7 @@ const resolvedAuthSecret = resolveInternalAuthSecret({
   legacy: process.env.WEBAPP_PASSWORD,
 });
 if (resolvedAuthSecret.legacyUsed) {
-  console.warn("[config] WEBAPP_PASSWORD is deprecated; rename it to INTERNAL_AUTH_SECRET.");
+  console.warn("[config] WEBAPP_PASSWORD đã deprecated; hãy đổi tên thành INTERNAL_AUTH_SECRET.");
 }
 export const INTERNAL_AUTH_SECRET = resolvedAuthSecret.secret;
 export const SESSION_EXPIRY_MS = envNum("SESSION_EXPIRY_HOURS", 24) * 60 * 60 * 1000;

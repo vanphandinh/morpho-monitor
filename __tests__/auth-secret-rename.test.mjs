@@ -18,6 +18,18 @@ describe("resolveInternalAuthSecret", () => {
     expect(() => resolveInternalAuthSecret({ current: "new", legacy: "old" }))
       .toThrow(/INTERNAL_AUTH_SECRET.*WEBAPP_PASSWORD/);
   });
+  it("treats an empty legacy value as absent", () => {
+    expect(resolveInternalAuthSecret({ current: "new", legacy: "" }))
+      .toEqual({ secret: "new", legacyUsed: false });
+  });
+  it("returns empty when only an empty legacy value is set", () => {
+    expect(resolveInternalAuthSecret({ current: undefined, legacy: "" }))
+      .toEqual({ secret: "", legacyUsed: false });
+  });
+  it("still fails when explicit empty current conflicts with non-empty legacy", () => {
+    expect(() => resolveInternalAuthSecret({ current: "", legacy: "old" }))
+      .toThrow(/INTERNAL_AUTH_SECRET.*WEBAPP_PASSWORD/);
+  });
   it("returns empty for neither", () => {
     expect(resolveInternalAuthSecret({}))
       .toEqual({ secret: "", legacyUsed: false });

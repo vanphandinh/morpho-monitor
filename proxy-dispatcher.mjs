@@ -14,7 +14,7 @@ import {
   MAX_BODY_BYTES,
   readBodyLimited,
 } from "./shared.mjs";
-import { requireLenderOrInternal } from "./auth.mjs";
+import { requireLenderOrInternal, basicAuthHeader } from "./auth.mjs";
 import {
   verifyPresignedBundle,
   matchTiersToCaptured,
@@ -662,9 +662,7 @@ export function createProxyRequestHandler({
 
           // Luôn dùng WEBAPP_URL — không bao giờ tin meta.serverUrl (SSRF)
           const serverUrl = resolveBundleServerUrl(meta, webappUrl);
-          const authHeader = internalAuthSecret
-            ? "Basic " + Buffer.from(":" + internalAuthSecret).toString("base64")
-            : null;
+          const authHeader = internalAuthSecret ? basicAuthHeader(internalAuthSecret) : null;
           const postResp = await fetchImpl(`${serverUrl}/api/presign`, {
             method: "POST",
             headers: {
