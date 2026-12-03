@@ -1,12 +1,42 @@
-# Multi-chain deployment (full per-chain)
+# Multi-chain deployment (một compose project, nhiều profile)
 
-Mỗi chain chạy **một stack đầy đủ, độc lập**: monitor + webapp + proxy, registry
-riêng, volume riêng, port/domain riêng. Code dùng **cùng một image/tag** — clone
-chỉ khác `.env`, `config/markets.json` / `config/markets.overrides.json` (tùy chọn)
-và `CHAIN_ID`; không copy source, không sửa code cho từng chain. Nếu bỏ trống `config/markets.json`, mỗi clone tự dò
-market của chain mình và ghi `data/markets.auto.json` trong volume riêng.
+Một VPS chạy **một compose project `morpho-monitor`** với một container cho mỗi
+chain. ETH là mặc định; Base/Monad là service có profile, chỉ được tạo khi bật
+`--profile base` / `--profile monad`. Tất cả dùng chung image, domain và nginx
+443; mỗi chain có env riêng, volume dữ liệu riêng và proxy RPC port riêng.
+Không còn clone source hay compose project riêng cho từng chain.
 
-## 1. Chain metadata
+## 1. Kiến trúc, URL và port
+
+| Chain | Service | Profile | Container | Volume dữ liệu | Webapp URL |
+| --- | --- | --- | --- | --- | --- |
+| Ethereum | `morpho` | mặc định | `morpho` | `morpho-monitor_presigned_data` | `https://cypherpunk.chainno.de/` |
+| Base | `morpho-base` | `base` | `morpho-base` | `morpho-monitor_presigned_data_base` | `https://cypherpunk.chainno.de/base/` |
+| Monad | `morpho-monad` | `monad` | `morpho-monad` | `morpho-monitor_presigned_data_monad` | `https://cypherpunk.chainno.de/monad/` |
+
+| Thành phần | Port trên host | Đích trong Docker | Public |
+| --- | --- | --- | --- |
+| nginx (TLS termination) | `443` | `morpho-nginx:443` | có |
+| ETH proxy RPC | `8545` | `morpho:8545` | có, TLS trực tiếp |
+| Base proxy RPC | `8546` | `morpho-base:8546` | có, TLS trực tiếp |
+| Monad proxy RPC | `8547` | `morpho-monad:8547` | có, TLS trực tiếp |
+| ETH webapp | không publish | `morpho:3000` | chỉ nginx |
+| Base webapp | không publish | `morpho-base:3001` | chỉ nginx |
+| Monad webapp | không publish | `morpho-monad:3002` | chỉ nginx |
+
+`nginx/default.conf` route theo path:
+
+- `/` → `morpho:3000` (ETH, **không** bị `/base/` hay `/monad/` che).
+- `/base/` → `morpho-base:3001`; `/base` redirect 301 sang `/base/`.
+- `/monad/` → `morpho-monad:3002`; `/monad` redirect 301 sang `/monad/`.
+
+nginx strip prefix trước khi proxy (`rewrite ^/base/(.*)$ /$1 break`), nên webapp
+Base/Monad vẫn nhận `/api/...`, `/webapp-app.mjs`, … như khi chạy ở root.
+`resolver 127.0.0.11` + `proxy_pass` qua biến cho phép nginx start dù profile
+Base/Monad chưa bật; request tới path chưa có upstream trả 502, không làm sập
+nginx.
+
+## 2. Chain metadata
 
 `config/chains.json` là nguồn duy nhất cho metadata công khai của chain:
 
@@ -17,7 +47,7 @@ market của chain mình và ghi `data/markets.auto.json` trong volume riêng.
 - `publicRpcUrls` / `wsRpcUrls` (key-less, dùng cho browser và fallback server)
 
 `CHAIN_ID` chọn entry. `RPC_URLS`, `WSS_URLS`, `PUBLIC_RPC_URLS`,
-`MORPHO_BLUE_ADDRESS` trong `.env` chỉ là override; không set để lấy từ config.
+`MORPHO_BLUE_ADDRESS` trong env chỉ là override; không set để lấy từ config.
 Riêng `WSS_URLS=` (set rỗng) tắt hẳn WebSocket để chạy HTTP-only.
 Sai địa chỉ Morpho so với chain đang chọn sẽ fail-fast (trừ khi cố ý chạy fork
 với `ALLOW_CUSTOM_MORPHO=1`).
@@ -30,130 +60,195 @@ Lớp RPC công khai cho browser có thể tinh chỉnh bằng `PUBLIC_RPC_REFRE
 `PUBLIC_RPC_CACHE_MAX_AGE_HOURS`, `PUBLIC_RPC_HEALTH_PATH` và
 `PUBLIC_RPC_PROBE_TIMEOUT_MS`; mặc định và giải thích nằm trong `.env.example`.
 
-## 2. Tạo một deployment cho chain mới
+## 3. Env riêng cho từng chain
 
-Ví dụ Base, chạy cạnh deployment ETH trên cùng VPS:
+ETH đọc `./.env`. Base/Monad đọc `env/base.env` / `env/monad.env` (được mount
+thành `/app/.env` trong container). `env/` bị gitignore và phải chứa secret —
+tạo file với mode `600`:
 
 ```bash
-# 1) Một thư mục/deploy riêng cho chain (không dùng chung volume với ETH)
-mkdir -p /srv/morpho-base && cd /srv/morpho-base
-git clone <repo> app && cd app
-
-# 2) .env riêng
-cp .env.example .env
-#    CHAIN_ID=8453
-#    CONTAINER_NAME=morpho-base   (bắt buộc khác clone ETH)
-#    WEBAPP_URL=https://base.example.com
-#    WEBAPP_PORT=3001
-#    PROXY_PORT=8546
-#    PROXY_RPC_URL=https://base.example.com:8546
-#    PRESIGNED_FILE=./data/presigned-base.json
-#    RPC_URLS=            (bỏ trống = publicRpcUrls của Base)
-#    WSS_URLS=            (không set = wsRpcUrls của Base; set rỗng để tắt)
-#    MORPHO_BLUE_ADDRESS= (bỏ trống = Base Morpho trong chains.json)
-#    LENDER_ADDRESS=...   (ví lender; có thể khác chain)
-
-# 3) Market allow-list riêng của chain (tùy chọn)
-#    CÁCH A — thủ công:
-cp config/markets.example.json config/markets.json
-#    thay id bằng market Base thật; minLiquidity/suddenDrainMultiplier theo token
-#    CÁCH B — auto: bỏ trống config/markets.json. Entrypoint dò market đang có
-#    vị thế supply của LENDER_ADDRESS trên CHAIN_ID và ghi
-#    data/markets.auto.json (volume data riêng của clone). Restart để refresh.
-#    Muốn giữ auto nhưng chỉnh riêng 1 market: tạo config/markets.overrides.json
-#    (id + field muốn đổi); override thắng auto, không cần tắt discovery.
-#    Override không thể thêm/bớt market; id không khớp bị cảnh báo và bỏ qua.
-#    Không dùng chung volume data giữa các clone. config/ vẫn read-only;
-#    chỉ volume data/ cần writable.
-#    Vận hành:
-#    - Discovery fail (0 market, >9, API lỗi) => container exit. Compose dùng
-#      restart: unless-stopped nên restart theo backoff; xem log [markets] rồi
-#      sửa config/API. Fail-fast, không hot refresh.
-#    - SIGKILL đúng lúc ghi có thể để lại data/markets.auto.json.lock:
-#      rm data/markets.auto.json.lock && docker compose restart (chỉ khi chắc
-#      không còn writer).
-#    - Đổi LENDER_ADDRESS: xóa data/markets.auto.json trước khi restart để
-#      tránh AUTO_LENDER_MISMATCH. presigned.json không cần xóa: registry tự
-#      scope nonce/bundle theo bundle.lenderAddress.
-
-# 4) Compose project riêng + port riêng
-docker compose -p morpho-base --env-file .env up -d --build
+mkdir -p env
+install -m 600 /dev/null env/base.env
+$EDITOR env/base.env
 ```
 
-Kiểm tra:
+> Tạo `env/<chain>.env` trên host **trước** khi bật profile. Nếu bind source
+> không tồn tại, Docker tự tạo một directory tại đó và container fail với lỗi
+> khó hiểu kiểu `/app/.env is a directory`.
+
+Các key khác nhau giữa các chain:
+
+| Key | ETH (`./.env`) | Base (`env/base.env`) | Monad (`env/monad.env`) |
+| --- | --- | --- | --- |
+| `CHAIN_ID` | `1` | `8453` | `143` |
+| `WEBAPP_URL` | `https://cypherpunk.chainno.de` | `https://cypherpunk.chainno.de/base` | `https://cypherpunk.chainno.de/monad` |
+| `WEBAPP_PORT` | `3000` | `3001` | `3002` |
+| `WEBAPP_SSL` | `0` | `0` | `0` |
+| `PROXY_PORT` | `8545` | `8546` | `8547` |
+| `PROXY_RPC_URL` | `https://cypherpunk.chainno.de:8545` | `https://cypherpunk.chainno.de:8546` | `https://cypherpunk.chainno.de:8547` |
+| `MARKETS_FILE` | `./config/markets.json` | `./config/markets.base.json` | `./config/markets.monad.json` |
+| `INTERNAL_AUTH_SECRET` | chuỗi riêng | chuỗi riêng, khác ETH | chuỗi riêng, khác ETH/Base |
+
+Quy tắc:
+
+- `WEBAPP_PORT` chỉ là port nội bộ trong container; không publish ra host.
+  nginx là đường vào duy nhất cho webapp.
+- `WEBAPP_SSL=0` tắt TLS **của riêng webapp** vì nginx đã terminate TLS. Proxy
+  RPC vẫn dùng `SSL_CERT_PATH` / `SSL_KEY_PATH` để chạy HTTPS trực tiếp trên
+  port proxy của chain.
+- `WEBAPP_URL` quyết định `basePath`: path của URL phải khớp location nginx
+  (`/base`, `/monad`). ETH để root. Không thêm dấu `/` cuối.
+- `INTERNAL_AUTH_SECRET` là **secret nội bộ** giữa webapp và proxy trong cùng
+  một chain (HMAC cho session token + HTTP Basic cho call nội bộ), không phải
+  mật khẩu đăng nhập của người dùng. Webapp và proxy của một chain phải dùng
+  cùng giá trị; mỗi chain một giá trị riêng. Đổi giá trị làm mất phiên đăng
+  nhập hiện có.
+- `INTERNAL_AUTH_SECRET` rỗng = dev mode, toàn bộ auth bị bỏ qua. Bind public
+  với secret rỗng sẽ fail-fast lúc start; override có chủ ý bằng
+  `WEBAPP_ALLOW_INSECURE=1` (chỉ dùng local hoặc khi biết rõ rủi ro).
+- `WEBAPP_PASSWORD` là alias deprecated trong một release. Nếu
+  `INTERNAL_AUTH_SECRET=""` trong khi `WEBAPP_PASSWORD` vẫn set khác rỗng,
+  startup fail-fast thay vì âm thầm dùng alias.
+- `PRESIGNED_FILE` mặc định `./data/presigned.json`; mỗi container có volume
+  `/app/data` riêng nên không cần đổi path. Tuyệt đối không mount chung volume.
+- `CONTAINER_NAME` chỉ còn ý nghĩa với ETH (mặc định `morpho`); Base/Monad đã
+  cố định container name trong compose.
+
+## 4. Markets theo chain
+
+`MARKETS_FILE` phải trỏ tới file riêng của chain:
+
+- ETH: `config/markets.json` (giữ nguyên allow-list hiện có).
+- Base: `config/markets.base.json`.
+- Monad: `config/markets.monad.json`.
+
+Base/Monad dùng **market thủ công**: lender đang biết không có vị thế supply
+nào trên hai chain này (kiểm tra qua Morpho API ngày 2026-12-03), nên auto
+discovery sẽ fail-fast vì 0 market. Copy từ file mẫu rồi điền market id thật:
 
 ```bash
-# JSON-RPC giả lập phải trả đúng chain
-curl -s -X POST http://127.0.0.1:8546/ \
+cp config/markets.example.json config/markets.base.json
+# sửa id/minLiquidity/suddenDrainMultiplier theo token của Base
+```
+
+Quy ước chung của market config:
+
+- File thủ công tồn tại ⇒ nó THẮNG và auto discovery tắt.
+- Không có file thủ công ⇒ `docker-entrypoint.sh` dò market đang có vị thế
+  supply của `LENDER_ADDRESS` trên `CHAIN_ID` qua Morpho REST API, ghi
+  `data/markets.auto.json` trong volume riêng của chain. Discovery fail (0
+  market, >9 market, API lỗi) ⇒ container exit; `restart: unless-stopped` sẽ
+  restart theo backoff, xem log `[markets]` rồi sửa config/API.
+- `config/markets.overrides.json` (tùy chọn) chỉ đổi field của market đã có;
+  id không khớp bị cảnh báo và bỏ qua. Override thắng auto nhưng không thêm/bớt
+  market.
+- Đổi `LENDER_ADDRESS`: xóa `data/markets.auto.json` trong volume của chain
+  trước khi restart để tránh `AUTO_LENDER_MISMATCH`.
+- `config/markets.*.json` đã được gitignore; giữ `!config/markets.*.example.json`
+  để file mẫu vẫn được commit.
+
+## 5. Lệnh vận hành
+
+```bash
+# ETH + nginx (mặc định)
+docker compose up -d
+
+# ETH + nginx + Base (không tắt các service không có profile)
+docker compose --profile base up -d
+
+# Thêm Monad sau khi VPS đủ RAM
+docker compose --profile monad up -d
+
+# Log / dừng / gỡ riêng một chain
+docker compose logs -f morpho-base
+docker compose stop morpho-base
+docker compose down morpho-base        # gỡ container Base, GIỮ volume Base
+```
+
+`docker compose up -d --profile base` không làm mất ETH/nginx đang chạy; các
+service không có profile được giữ nguyên. `down` không có `-v` không xóa
+volume.
+
+Kiểm tra nhanh sau khi start:
+
+```bash
+# ETH webapp qua nginx
+curl -sk -o /dev/null -w '%{http_code}\n' https://cypherpunk.chainno.de/
+
+# Đúng chain qua proxy (Base trả 0x2105)
+curl -sk -X POST https://cypherpunk.chainno.de:8546/ \
   -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}'
-# → {"jsonrpc":"2.0","id":1,"result":"0x2105"} cho Base
 
-# Webapp trả HTML + config đúng chain (mở trang, xem window.MORPHO_CONFIG)
-curl -s http://127.0.0.1:3001/ | head
+# Base webapp qua path (khi profile base đang chạy)
+curl -sk -o /dev/null -w '%{http_code}\n' https://cypherpunk.chainno.de/base/
 ```
 
 Trong webapp, kết nối ví sẽ tự `wallet_switchEthereumChain` sang `CHAIN_ID`;
 nếu ví chưa có chain, webapp gọi `wallet_addEthereumChain` bằng RPC/explorer
 của chain đó. Proxy trả `eth_chainId`/`net_version`/`morpho_proxyInfo` theo
-`CHAIN_ID`, nên không còn cảnh ví Base bị đẩy về Ethereum.
+`CHAIN_ID`.
 
-## 3. Bất biến an toàn
+## 6. Bất biến an toàn
 
+- **ETH identity là bất biến.** Service `morpho`, container `${CONTAINER_NAME:-morpho}`,
+  volume key `presigned_data` và tên volume thật
+  `morpho-monitor_presigned_data` phải giữ nguyên. Khi recreate deployment ETH,
+  kiểm tra container mới vẫn mount đúng volume đó — không có fallback volume
+  rỗng.
+- **Không bao giờ `docker compose down -v`.** Lệnh đó xóa toàn bộ volume, gồm
+  registry presigned và market auto của mọi chain.
+- **Không dùng `--remove-orphans`.** Có thể xóa container của chain đang chạy
+  ngoài profile hiện tại.
+- **Không publish webapp port.** Chỉ nginx 443 và các proxy port
+  (8545/8546/8547) được ra host.
 - **Một volume `presigned_data` cho mỗi chain.** Registry chứa raw signed tx;
-  trộn registry giữa các chain có thể khiến monitor chain này thấy bundle chain
-  khác. Compose project khác nhau tạo volume khác nhau; đừng mount chung.
-- **Không publish trùng port hoặc trùng container name.** `WEBAPP_PORT` /
-  `PROXY_PORT` / `CONTAINER_NAME` phải khác nhau trên cùng host — compose
-  project `-p` không tự đổi `container_name`, clone thứ hai sẽ không start nếu
-  cả hai để mặc định `morpho`.
-- **Bundle bị ràng buộc chain.** Chữ ký EIP-155 mang `chainId`; webapp,
-  proxy, monitor và CLI verify đều kiểm `chainId` trước khi lưu/broadcast.
-  Bundle của chain khác bị từ chối trước khi lưu/broadcast: webapp/proxy trả
-  lỗi 400 nêu rõ `chainId`, monitor phân loại là `CONFIG_MISMATCH` và giữ
-  nguyên bundle (không sửa nội dung, không đánh dấu là bundle hỏng).
-- **WSS kiểm chain.** `createWssConnect` probe `eth_chainId` trước khi subscribe;
-  endpoint trả sai chain bị đóng và loại, không subscribe im lặng.
-- **HTTP RPC kiểm chain từng endpoint.** `createChainBoundPublicClient` probe
-  `eth_chainId` của MỌI URL trước khi tạo client; endpoint sai chain bị loại và
-  không bao giờ nhận `eth_call`/`eth_getLogs`/nonce. Một URL sai không làm chết
-  service nếu còn URL đúng; tất cả sai mới fail-fast `CHAIN_ID_MISMATCH`.
-- **Cache verified phải đủ ngưỡng.** `readVerifiedCache` trả `null` khi danh sách
-  https hợp lệ dưới `PUBLIC_RPC_MIN_ENDPOINTS`; script refresh tay cũng không ghi
-  cache dưới ngưỡng, nên browser không bao giờ nhận danh sách RPC bị cụt.
-- **Explorer/alert theo chain.** Link tx, cảnh báo vòng đời và TTS đều lấy tên
-  chain/explorer từ config, không hardcode Etherscan.
-- **Quota alert độc lập.** Mỗi clone có `MAX_NOTIFICATIONS_PER_DAY` và
-  `NTFY_TOPIC` riêng; một chain không ăn quota của chain khác.
+  trộn volume giữa các chain có thể khiến monitor chain này thấy bundle chain
+  khác. Compose project chung nhưng volume key khác nhau; đừng mount chung.
+- **Không share network khi `down`.** `docker compose down` chỉ tác động profile
+  đang active; khi chain khác vẫn chạy, dùng `docker compose stop <service>`
+  hoặc `docker compose down <service>` để tránh lỗi shared network còn active
+  endpoint.
+- **Bundle bị ràng buộc chain.** Chữ ký EIP-155 mang `chainId`; webapp, proxy,
+  monitor và CLI verify đều kiểm `chainId` trước khi lưu/broadcast. Bundle của
+  chain khác bị từ chối trước khi lưu/broadcast: webapp/proxy trả lỗi 400 nêu
+  rõ `chainId`, monitor phân loại là `CONFIG_MISMATCH` và giữ nguyên bundle.
+- **WSS và HTTP RPC đều kiểm chain.** Endpoint trả sai `eth_chainId` bị loại
+  trước khi subscribe/gửi request; tất cả endpoint sai mới fail-fast
+  `CHAIN_ID_MISMATCH`.
+- **Cache verified phải đủ ngưỡng.** `readVerifiedCache` trả `null` khi danh
+  sách https hợp lệ dưới `PUBLIC_RPC_MIN_ENDPOINTS`; browser không bao giờ nhận
+  danh sách RPC bị cụt.
+- **Explorer/alert/quota theo chain.** Link tx, cảnh báo vòng đời và TTS lấy
+  tên chain/explorer từ config; mỗi chain có `MAX_NOTIFICATIONS_PER_DAY` và
+  `NTFY_TOPIC` riêng.
+- **Cert renewal:** nginx giữ 443; certbot `standalone` vẫn cần port 80. Cert
+  hiện tại hết hạn 2027-02-13. Quy trình renewal + deploy hook (restart nginx
+  và các container đọc cert trực tiếp) thuộc Task 8 của rollout.
 
-## 4. Rollout khuyến nghị
+## 7. Rollout khuyến nghị
 
-1. **Monitor-only** (Plan 1): bật monitor cho Base/Monad trước, chưa dùng webapp
-   để ký. Xác nhận market id, liquidity, alert và explorer.
-2. **Webapp đọc** (Plan 2): mở webapp, kết nối ví, kiểm tra market/position và
+1. **Monitor-only**: bật monitor cho Base trước, chưa dùng webapp để ký. Xác
+   nhận market id, liquidity, alert và explorer.
+2. **Webapp đọc**: mở `/base/`, kết nối ví, kiểm tra market/position và
    `window.MORPHO_CONFIG` đúng chain; chưa ký.
-3. **Ký/rút** (Plan 3): chỉ bật sau khi đã xác nhận `eth_chainId`, Morpho
-   address và một bundle thử trên chain đó. ETH hiện có giữ nguyên deployment
-   và volume cho tới khi Base/Monad ổn định.
+3. **Ký/rút**: chỉ bật sau khi đã xác nhận `eth_chainId`, Morpho address và
+   một bundle thử trên chain đó. ETH giữ nguyên deployment/volume cho tới khi
+   Base ổn định.
+4. **Monad**: chỉ thêm sau khi VPS đủ RAM (≥ 2 GB hoặc chấp nhận monitor-only).
 
-## 5. Migration deployment ETH hiện tại
-
-Checklist đầy đủ (backup, chọn đúng volume, cập nhật `.env`, probe RPC, verify
-sau start và rollback) nằm ở
-[migration-chain-config.md](./migration-chain-config.md). Có thể chạy tự động
-bằng script, nhưng copy nó ra ngoài repo trước — với repo clone ở
-`/srv/morpho-monitor`, chạy `bash /srv/migrate-chain-config.sh --yes` — để tránh
-xung đột file untracked khi merge; xem hướng dẫn trong tài liệu đó.
-
-Tóm tắt tối thiểu cho deployment ETH:
+Nâng deployment ETH cũ lên bản chain-config (backup, volume, `.env`, verify,
+rollback) xem [migration-chain-config.md](./migration-chain-config.md). Tóm tắt
+tối thiểu cho ETH:
 
 ```bash
 # trong .env của deployment ETH
 CHAIN_ID=1
 CHAIN_CONFIG_FILE=./config/chains.json
 MORPHO_BLUE_ADDRESS=      # bỏ trống, lấy từ chains.json
+WEBAPP_PORT=3000          # nginx proxy tới; không còn publish 443/3000
+WEBAPP_SSL=0
 ```
 
 Sau đó copy `config/chains.json` lên host (Docker đã mount `./config`), rebuild
-image rồi restart. Hành vi ETH (market, RPC, explorer, webapp, ký) giữ nguyên,
-nhưng mọi endpoint trong `RPC_URLS` giờ phải trả đúng chain 1.
+image rồi restart.

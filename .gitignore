@@ -10,6 +10,8 @@ node_modules/
 .env.bak
 .env.local
 .env.*.local
+# Per-chain env files (secrets): env/base.env, env/monad.env
+env/
 config/markets.json
 config/markets.*.json
 !config/markets.example.json

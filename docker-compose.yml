@@ -1,29 +1,70 @@
+name: morpho-monitor
+
+# Cấu hình chung cho các container chain (ETH/Base/Monad). ETH là service mặc
+# định `morpho`; Base/Monad chỉ chạy khi bật profile tương ứng.
+x-morpho-common: &morpho-common
+  build: .
+  restart: unless-stopped
+  environment:
+    # Trong container phải listen mọi interface; host publish port proxy riêng.
+    PROXY_HOST: "0.0.0.0"
+
 services:
+  # ── ETH (mặc định — giữ nguyên service/container/volume identity) ──
+  # Chỉ publish proxy RPC. Webapp 3000 là internal: nginx 443 proxy tới.
   morpho:
-    build: .
-    # Mỗi chain một compose project (docker compose -p morpho-base …) VÀ một
-    # CONTAINER_NAME riêng. Compose không tự đổi container_name theo -p, nên hai
-    # clone để mặc định sẽ tranh tên "morpho" và clone thứ hai không start được.
+    <<: *morpho-common
     container_name: ${CONTAINER_NAME:-morpho}
-    restart: unless-stopped
-    environment:
-      # Trong container phải listen mọi interface; host publish 8545 cho MetaMask mobile.
-      PROXY_HOST: "0.0.0.0"
-    # Map đúng port trong container: clone Base/Monad đổi WEBAPP_PORT/PROXY_PORT
-    # trong .env (3001/8546…) để không đụng deployment ETH trên cùng host.
     ports:
-      - "${WEBAPP_PORT:-3000}:${WEBAPP_PORT:-3000}"   # webapp
       - "${PROXY_PORT:-8545}:${PROXY_PORT:-8545}"     # proxy RPC (public) — capture gated by lender sender check
     volumes:
       - ./.env:/app/.env:ro
       - ./config:/app/config:ro
       - presigned_data:/app/data
-      # ---- SSL/TLS (Let's Encrypt) ----
-      # Mount toàn bộ /etc/letsencrypt vào /certs/ (read-only).
-      # Khi chưa có cert, thư mục rỗng không ảnh hưởng — server vẫn chạy HTTP.
-      # Để bật HTTPS, set trong .env:
-      #   SSL_CERT_PATH=/certs/live/your-domain.com/fullchain.pem
-      #   SSL_KEY_PATH=/certs/live/your-domain.com/privkey.pem
+      # Mount toàn bộ /etc/letsencrypt read-only. Proxy RPC vẫn dùng cert trực
+      # tiếp trên port 8545; webapp để WEBAPP_SSL=0 và nginx terminate TLS.
+      - /etc/letsencrypt:/certs/:ro
+
+  # ── Base (profile "base") ──
+  # Tạo env/base.env trên host TRƯỚC khi bật profile. Docker tự tạo directory
+  # tại bind source thiếu, khiến container fail với lỗi "/app/.env is a directory".
+  morpho-base:
+    <<: *morpho-common
+    profiles: ["base"]
+    container_name: morpho-base
+    ports:
+      - "8546:8546"
+    volumes:
+      - ./env/base.env:/app/.env:ro
+      - ./config:/app/config:ro
+      - presigned_data_base:/app/data
+      - /etc/letsencrypt:/certs/:ro
+
+  # ── Monad (profile "monad") ──
+  # Chỉ bật sau khi VPS đủ RAM; cùng quy tắc env/base.env như trên.
+  morpho-monad:
+    <<: *morpho-common
+    profiles: ["monad"]
+    container_name: morpho-monad
+    ports:
+      - "8547:8547"
+    volumes:
+      - ./env/monad.env:/app/.env:ro
+      - ./config:/app/config:ro
+      - presigned_data_monad:/app/data
+      - /etc/letsencrypt:/certs/:ro
+
+  # ── nginx: TLS termination duy nhất trên 443, route theo path ──
+  # / → ETH, /base/ → morpho-base, /monad/ → morpho-monad. Upstream dùng
+  # resolver Docker + biến proxy_pass nên nginx vẫn start khi profile chưa bật.
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: morpho-nginx
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - /etc/letsencrypt:/certs/:ro
 
   # ── Diagnostic: probe RPC_URLS từ đúng môi trường Docker (profile "debug") ──
@@ -77,5 +118,32 @@ services:
       - ./scripts:/app/scripts:ro
       - presigned_data:/app/data
 
+  # ── Diagnostic per-chain: probe RPC của env/base.env (profile "debug") ──
+  # Chạy: docker compose --profile debug run --rm probe-base
+  probe-base:
+    build: .
+    profiles: ["debug"]
+    entrypoint: ["node", "--env-file=/app/.env", "scripts/probe-rpc-endpoints.mjs"]
+    volumes:
+      - ./env/base.env:/app/.env:ro
+      - ./scripts:/app/scripts:ro
+
+  # ── Diagnostic per-chain: probe RPC của env/monad.env (profile "debug") ──
+  # Chạy: docker compose --profile debug run --rm probe-monad
+  probe-monad:
+    build: .
+    profiles: ["debug"]
+    entrypoint: ["node", "--env-file=/app/.env", "scripts/probe-rpc-endpoints.mjs"]
+    volumes:
+      - ./env/monad.env:/app/.env:ro
+      - ./scripts:/app/scripts:ro
+
 volumes:
+  # ETH volume name is the safety pin: key giữ nguyên `presigned_data`, name render
+  # đúng volume đang chạy. KHÔNG đổi key/name khi recreate deployment ETH.
   presigned_data:
+    name: morpho-monitor_presigned_data
+  presigned_data_base:
+    name: morpho-monitor_presigned_data_base
+  presigned_data_monad:
+    name: morpho-monitor_presigned_data_monad

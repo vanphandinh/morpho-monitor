@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-Morpho Blue liquidity monitor + pre-signed withdrawal tool. Runs one deployment per chain (Ethereum, Base, Monad, …), sends ntfy.sh push notifications when liquidity appears, and can broadcast pre-signed withdrawal transactions. Includes a browser webapp for signing withdrawals through a local RPC proxy that captures transactions before they reach the network. Chain metadata comes from `config/chains.json`; a clone selects `CHAIN_ID` instead of editing code.
+Morpho Blue liquidity monitor + pre-signed withdrawal tool. Runs one container per chain (Ethereum, Base, Monad, …) in a single compose project, sends ntfy.sh push notifications when liquidity appears, and can broadcast pre-signed withdrawal transactions. Includes a browser webapp for signing withdrawals through a local RPC proxy that captures transactions before they reach the network. Chain metadata comes from `config/chains.json`; each chain's env selects `CHAIN_ID` instead of editing code.
 
 Pure JavaScript ESM (`"type": "module"`). No TypeScript. Vietnamese-language UI/comments.
 
@@ -242,16 +242,21 @@ Wallet detection is by EIP-1193 provider flags (`e.isRabby`, `e.isMetaMask`, `e.
     - `presigned-cross-process.test.mjs` + `two-process-race.test.mjs` — two REAL Node processes racing the same nonce over the production store/broadcaster; at most one raw broadcast (verified via a shared send log)
 - **Vietnamese comments and log messages** throughout. UI is in Vietnamese.
 - **`--env-file=.env`** flag required for all `node` commands. The `.env` file is gitignored; `.env.example` is the template.
-- **Port conventions:** webapp=3000, proxy=8545. Proxy URL is auto-derived from `WEBAPP_URL` host + `PROXY_PORT`.
-- **Docker:** `docker-compose.yml` runs all three services under a supervisor shell script that auto-restarts crashed processes. One compose project per chain (`docker compose -p morpho-base …`) with its own `.env`, `config/markets.json`, `presigned_data` volume, `WEBAPP_PORT` and `PROXY_PORT`; see `docs/multi-chain-deployment.md`. Nâng deployment ETH cũ lên bản chain-config: xem `docs/migration-chain-config.md` (có script `scripts/migrate-chain-config.sh`).
-- **HTTPS/SSL:** Servers support HTTPS khi `SSL_CERT_PATH` và `SSL_KEY_PATH` được set trong `.env`. Để trống cả hai → chạy HTTP như cũ. Xem hướng dẫn thiết lập Let's Encrypt bên dưới.
+- **Port conventions:** webapp ports are internal only (`3000`/`3001`/`3002` for ETH/Base/Monad, never published); proxy ports are `8545`/`8546`/`8547` and are published for MetaMask mobile. Proxy URL is per-chain (`PROXY_RPC_URL`) or derived from `WEBAPP_URL` host + `PROXY_PORT`.
+- **Docker:** `docker-compose.yml` runs all three processes under a supervisor shell script that auto-restarts crashed processes. One compose project `morpho-monitor`: ETH is the default `morpho` service (container `morpho`, volume `morpho-monitor_presigned_data`); Base/Monad are `morpho-base`/`morpho-monad` behind `--profile base`/`--profile monad`, each with its own env file under `env/`, `config/markets.*.json` and data volume. `nginx` owns host 443 and path-routes `/` → ETH, `/base/` → Base, `/monad/` → Monad; no webapp port is published. See `docs/multi-chain-deployment.md`. Nâng deployment ETH cũ lên bản chain-config: xem `docs/migration-chain-config.md` (có script `scripts/migrate-chain-config.sh`).
+- **HTTPS/SSL:** nginx terminates webapp TLS on 443; webapps run HTTP internally (`WEBAPP_SSL=0`). Proxy RPC keeps direct HTTPS via `SSL_CERT_PATH`/`SSL_KEY_PATH` on its per-chain port. Xem hướng dẫn thiết lập Let's Encrypt bên dưới.
 - **Browser RPC endpoints come from the server**: `webapp.html` reads `CFG.rpcUrls` (injected from `PUBLIC_RPC_URLS` / `config/chains.json` via `webapp-config.mjs`) and has no keyed fallback. Never embed provider API keys in `webapp.html` — the file is served publicly (VPS + Let's Encrypt) and any key in it is exposed.
-- **`env()` uses `??` (nullish coalescing)** — returns empty string `""` (not fallback) when the env var is set to `""`. Important for `NTFY_TOPIC`: setting it to `""` means auto-generate, while leaving it unset uses the fallback value. `INTERNAL_AUTH_SECRET` uses its own resolver (new name preferred, deprecated `WEBAPP_PASSWORD` fallback, mismatch fails fast): setting it to `""` explicitly enables dev mode / no auth and suppresses the legacy fallback.
+- **`env()` uses `??` (nullish coalescing)** — returns empty string `""` (not fallback) when the env var is set to `""`. Important for `NTFY_TOPIC`: setting it to `""` means auto-generate, while leaving it unset uses the fallback value. `INTERNAL_AUTH_SECRET` uses its own resolver (new name preferred, deprecated `WEBAPP_PASSWORD` fallback, mismatch fails fast): setting it to `""` with no legacy value explicitly enables dev mode / no auth; setting `""` while `WEBAPP_PASSWORD` is set non-empty fails fast instead of falling back to the legacy value.
 
 ## HTTPS với Let's Encrypt trên VPS
 
-Toàn bộ `/etc/letsencrypt` được mount read-only vào `/certs/` trong container.
-Không cần copy certs — Let's Encrypt tự renew, container tự động dùng cert mới sau khi restart.
+`nginx` là TLS terminator duy nhất cho webapp trên port 443; nó đọc cert từ
+`/etc/letsencrypt` (mount read-only vào `/certs/`). Webapp của mọi chain chạy
+HTTP nội bộ với `WEBAPP_SSL=0`; nginx route `/`, `/base/`, `/monad/` tới
+`morpho:3000`, `morpho-base:3001`, `morpho-monad:3002`.
+
+Proxy RPC vẫn TLS trực tiếp trên port riêng (`8545`/`8546`/`8547`) bằng
+`SSL_CERT_PATH`/`SSL_KEY_PATH` — nginx không proxy các port này.
 
 ### 1. Cài đặt certbot và lấy chứng chỉ
 
@@ -266,43 +271,53 @@ sudo certbot certonly --standalone -d your-domain.com
 ### 2. Cấu hình .env
 
 ```ini
-# SSL — thay your-domain.com bằng tên miền thật
+# Dùng cho proxy RPC trực tiếp trên port riêng
 SSL_CERT_PATH=/certs/live/your-domain.com/fullchain.pem
 SSL_KEY_PATH=/certs/live/your-domain.com/privkey.pem
 
-# Cập nhật URL sang HTTPS
-WEBAPP_URL=https://your-domain.com
-# PROXY_RPC_URL sẽ tự động derive thành https://your-domain.com:8545
+# Webapp chỉ nghe HTTP nội bộ sau nginx
+WEBAPP_SSL=0
+WEBAPP_URL=https://your-domain.com       # Base: .../base, Monad: .../monad
 ```
+
+Base/Monad đặt giá trị tương ứng trong `env/base.env` / `env/monad.env`, kèm
+`PROXY_RPC_URL=https://your-domain.com:8546` / `:8547`.
 
 ### 3. docker-compose.yml
 
-Mount `/etc/letsencrypt` đã được cấu hình sẵn (dòng `- /etc/letsencrypt:/certs/:ro`). Không cần chỉnh sửa.
+`/etc/letsencrypt` đã được mount read-only vào `/certs/` cho cả `nginx` và các
+container chain. `nginx/default.conf` trỏ tới
+`/certs/live/cypherpunk.chainno.de/{fullchain,privkey}.pem`; đổi domain trong
+config nếu dùng tên miền khác.
 
 ### 4. Mở port trên firewall
 
 ```bash
-# Mở webapp (3000) và proxy RPC (8545) cho MetaMask mobile.
-# Capture gated bởi from===LENDER; đặt INTERNAL_AUTH_SECRET khi public.
-sudo ufw allow 3000/tcp
-sudo ufw allow 8545/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 8545/tcp      # ETH proxy
+sudo ufw allow 8546/tcp      # Base proxy (khi bật profile base)
+sudo ufw allow 8547/tcp      # Monad proxy (khi bật profile monad)
 ```
+
+Không mở 3000/3001/3002 — webapp chỉ đi qua nginx.
 
 ### 5. Khởi động
 
 ```bash
-docker compose up -d --build
-# Kiểm tra: curl -v https://your-domain.com:3000
+docker compose up -d
+# Kiểm tra: curl -v https://your-domain.com/
 ```
 
 ### 6. Tự động renew chứng chỉ
 
-Certbot tự động renew qua systemd timer. Chỉ cần restart container để load cert mới:
+Certbot tự động renew qua systemd timer. Deploy hook phải restart nginx (đọc
+cert lúc start) và các container đang đọc cert trực tiếp cho proxy RPC:
 
 ```bash
 # /etc/letsencrypt/renewal-hooks/deploy/morpho.sh
 #!/bin/bash
-docker restart morpho
+docker restart morpho-nginx
+docker restart morpho morpho-base morpho-monad 2>/dev/null || true
 ```
 
 ```bash
@@ -313,7 +328,7 @@ Kiểm tra timer: `systemctl status certbot.timer`.
 
 ## Sharp edges
 
-- `INTERNAL_AUTH_SECRET` doubles as both HTTP Basic Auth secret AND HMAC key for session tokens. Changing it invalidates all existing sessions. The deprecated `WEBAPP_PASSWORD` alias resolves to the same value for one release.
+- **`INTERNAL_AUTH_SECRET` is the internal secret** (HMAC key for browser session tokens + HTTP Basic secret for proxy→webapp calls), **not** a user login password (login is wallet signature). It must match between webapp and proxy in one chain and differ across chains; changing it invalidates existing sessions. Empty = dev mode / auth bypassed; a public bind fails fast unless `WEBAPP_ALLOW_INSECURE=1`. The deprecated `WEBAPP_PASSWORD` alias resolves to the same value for one release; setting `INTERNAL_AUTH_SECRET` to `""` while the legacy name is set non-empty fails fast (it does not silently use the legacy value).
 - `proxy-rpc.mjs` has a top-level `await` for the initial block fetch. The module won't finish loading until that resolves or times out, which is why it is not importable in tests: all testable logic lives in `proxy-dispatcher.mjs`.
 - `wss-connect.mjs` closes transports through viem's real API (`getRpcClient()` → `Promise<SocketRpcClient>.close()`, with a `getSocket()` fallback). `client.transport.close` does not exist in viem 2.53 — calling it is a silent no-op that leaks the socket plus its keepAlive/reconnect timers.
 - `capturedTxs` in proxy-rpc.mjs is in-memory only. Proxy restart loses all captured transactions.
@@ -329,7 +344,7 @@ Kiểm tra timer: `systemctl status certbot.timer`.
 - **Terminal records are user-deletable (M1):** `origin: "user"` may delete/replace `submitted`/`failed` bundles (history has no automatic retention policy). Only a `broadcasting` claim is untouchable — the lifecycle guard still fails closed with `ACTIVE_CLAIM_CONFLICT` (HTTP 409).
 - **Markets config: manual or auto (M4, updated 2026-11-30):** a present `config/markets.json` is the manual allow-list and always wins. When it is absent, `discover-markets.mjs` (run by `docker-entrypoint.sh`) discovers the lender's active markets on the current chain through the Morpho REST API and atomically writes `data/markets.auto.json`; the three services read it via `resolveMarkets()`. Auto mode fails fast on 0 markets, >9 markets, a custom/fork Morpho deployment, a lender mismatch, or an API result that cannot be validated; a transport failure may reuse the previous auto file. The auto file is bound to chain/Morpho/lender: rotating `LENDER_ADDRESS` requires deleting `data/markets.auto.json` before restart. Per-market overrides in `config/markets.overrides.json` (optional; `MARKETS_OVERRIDES_FILE`) are applied after the manual/auto source and can only change fields of markets already present — an unmatched id is warned and ignored. Legacy keys `MARKET_ID`, `MIN_LIQUIDITY_THRESHOLD_USDC`, `SUDDEN_DRAIN_MULTIPLIER` are ignored.
 - The `DELETE /api/presign` handler and `broadcastPresigned`/`expireStaleBundle` in monitor.mjs coordinate via `withFileLock` on `presigned.json.lock` (same lock as webapp POST).
-- Proxy binds `PROXY_HOST` (default `127.0.0.1`). Docker publishes `8545:8545` for MetaMask mobile. Capture gated by lender sender + Morpho withdraw decode; `/bundle` and `/captured` require lender Bearer or Basic auth. Binding a public `PROXY_HOST` with an empty `INTERNAL_AUTH_SECRET` now **fails fast before the port opens** (audit R3): in dev mode `checkInternalSecret()` returns `true` for everyone, so `GET /captured` (txHash list) and `DELETE /captured` would be open to anyone reaching 8545. Deliberate override: `WEBAPP_ALLOW_INSECURE=1` (warns and continues). **The secret does not close the relay** (audit D3): `INTERNAL_AUTH_SECRET` gates `/bundle` + `/captured` only — wallets cannot send an `Authorization` header, so the JSON-RPC branch is unauthenticated by construction. Public bind with a secret now warns at startup with that scope; limit exposure with a firewall / IP allow-list rather than relying on the secret.
+- Proxy binds `PROXY_HOST` (default `127.0.0.1`). Docker publishes each chain's proxy port (`8545`/`8546`/`8547`) for MetaMask mobile. Capture gated by lender sender + Morpho withdraw decode; `/bundle` and `/captured` require lender Bearer or Basic auth. Binding a public `PROXY_HOST` with an empty `INTERNAL_AUTH_SECRET` now **fails fast before the port opens** (audit R3): in dev mode `checkInternalSecret()` returns `true` for everyone, so `GET /captured` (txHash list) and `DELETE /captured` would be open to anyone reaching 8545. Deliberate override: `WEBAPP_ALLOW_INSECURE=1` (warns and continues). **The secret does not close the relay** (audit D3): `INTERNAL_AUTH_SECRET` gates `/bundle` + `/captured` only — wallets cannot send an `Authorization` header, so the JSON-RPC branch is unauthenticated by construction. Public bind with a secret now warns at startup with that scope; limit exposure with a firewall / IP allow-list rather than relying on the secret.
 - `presign-verify.mjs` verifies Morpho `withdraw` calldata on save (proxy + webapp) and before broadcast (monitor).
 - Test files import `describe, it, expect` from vitest globally (configured via `vitest.config.mjs` `globals: true`), plus explicit imports. The explicit imports are redundant but harmless.
 - Run `npm run lint` before considering a change done: `oxlint --deny no-undef` is the gate that catches the C1-class bug (an identifier removed in one place but still called in another), which `node --check` cannot see. `npm run check` runs lint + `node --check` for every `.mjs` + the full suite. **The lint target is `.` on purpose:** the previous `oxlint … *.mjs __tests__ scripts` relied on the shell expanding `*.mjs`, which npm's Windows shell (cmd.exe) does not do — so on Windows that gate silently linted only the two directories (38 files) and **no root `.mjs` at all** (audit vòng 5, D10: a deliberate `const zzProbe = someUndefinedName123` in `webapp-shell.mjs` left `npm run lint` at exit 0). `oxlint .` lints the same file set deterministically (respecting `.gitignore`) and the probe now fails the gate. **Vòng 6 (P4) khép hẳn lớp lỗi đó:** `npm run lint` giờ là `scripts/lint.mjs`, nó đọc số file mà oxlint **báo đã quét** rồi đối chiếu với danh sách `.mjs` mà git theo dõi (in ra dạng `[lint] ✅ độ phủ: oxlint quét <N> file .mjs (git theo dõi <M> file, phạm vi ".")`; số M tăng theo mỗi file `.mjs` mới được thêm — hiện tại là 112 file `.mjs` được git theo dõi) — file nằm ngoài phạm vi quét làm cổng ĐỎ, và không parse được con số thì cổng ĐỎ (fail closed), nên "xanh" không còn có thể có nghĩa là "không quét gì". It also checks `webapp.html`: since audit A.1/A.1b/P2.7 there is **no inline module JS left** in that file (only `<script type="importmap">` plus `<script type="module" src="/webapp-app.mjs">`), so the SPA's code is now linted and `node --check`ed like any other `.mjs`, and the old "the SPA can only be verified by opening it in a browser" debt is closed (`node --check` reports it as the `webapp.html no-inline-module` target). `scripts/check-syntax.mjs` still validates the importmap JSON, fails if an inline module ever comes back, and pins that the shared browser modules (`webapp-logic.mjs`, `webapp-render.mjs`, `webapp-wallet.mjs`) exist and are reachable from the import closure of `webapp-app.mjs` (P5: after the split, "app imports it" is no longer the right invariant — "some browser module imports it" is, which still catches a dead module or an import deleted by mistake).
