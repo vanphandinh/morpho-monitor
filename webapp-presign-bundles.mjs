@@ -6,7 +6,7 @@
  * không tồn tại nên không có vòng import.
  */
 
-import { broadcastingAgeMinutes, formatApyPercent, isClaimOverdue, retryTransient, shortenAddr, wadToPercent } from "./webapp-logic.mjs";
+import { broadcastingAgeMinutes, formatApyPercent, hasUnsavedSignatures, isClaimOverdue, retryTransient, shortenAddr, wadToPercent } from "./webapp-logic.mjs";
 import { esc, formatToken, row } from "./webapp-render.mjs";
 import { apiUrl, CLAIM_RECOVERY_MS, EXPLORER_NAME, state } from "./webapp-state.mjs";
 import { clearSession, getAuthHeaders, isAuthenticated, showPresignError, showPresignSuccess, updateAuthUI } from "./webapp-shell.mjs";
@@ -341,7 +341,13 @@ export async function deleteRungFromBundle(nonce) {
       return;
     }
     if (result.ok) {
-      showPresignSuccess(`✅ Đã xoá rung nonce ${nonce} khỏi server. Bấm “Lưu Lên Server” để lưu lại chữ ký đang giữ.`);
+      // 2026-12-04: chữ ký ĐÃ LƯU của rung này không thể "lưu lại" — proxy đã xoá capture
+      // ngay sau lần lưu trước. Chỉ chữ ký CHƯA lưu mới còn gửi được; còn lại phải ký lại,
+      // nếu không người dùng sẽ tưởng nút Lưu khôi phục được rung vừa xoá.
+      const recovery = hasUnsavedSignatures(state)
+        ? " Chữ ký chưa lưu vẫn giữ nguyên — bấm “Lưu Lên Server” để lưu lại."
+        : " Chữ ký đã lưu của rung này không còn trên server và proxy cũng đã xoá capture — đổi nonce hoặc xoá/thêm mốc rồi ký lại nếu muốn khôi phục.";
+      showPresignSuccess(`✅ Đã xoá rung nonce ${nonce} khỏi server.${recovery}`);
       fetchExistingBundle();
       refreshPresignOverview();
     } else {
@@ -368,7 +374,10 @@ export async function deleteBundle() {
     }
     const result = await resp.json();
     if (result.ok) {
-      showPresignSuccess(`✅ Đã xóa ${result.deleted} bundles.`);
+      const recovery = hasUnsavedSignatures(state)
+        ? " Chữ ký chưa lưu vẫn giữ nguyên — bấm “Lưu Lên Server” để lưu lại."
+        : " Chữ ký đã lưu không còn trên server và proxy cũng đã xoá capture — đổi nonce hoặc xoá/thêm mốc rồi ký lại nếu muốn khôi phục.";
+      showPresignSuccess(`✅ Đã xóa ${result.deleted} bundles.${recovery}`);
       document.getElementById("presign-existing").style.display = "none";
       refreshPresignOverview();
     } else {

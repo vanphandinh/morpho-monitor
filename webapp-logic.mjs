@@ -309,3 +309,24 @@ export function stepNonce(current, onChainFloor, delta = 0) {
   const next = base + delta;
   return next < onChainFloor ? onChainFloor : next;
 }
+
+/**
+ * Chữ ký này đã ký nhưng CHƯA được `/bundle` nhận?
+ *
+ * Một nguồn sự thật cho cả tab ký sẵn và các nút xoá bundle (2026-12-04): proxy
+ * `clearMatchedCaptured()` xoá signed tx của bundle đã lưu thành công, nên chỉ chữ
+ * ký CHƯA lưu mới được phép gửi lại. Tách luật này ra hai nơi thì một bên có thể
+ * mời "Lưu" vô ích hoặc gửi lại txHash mà proxy không còn capture.
+ *
+ * @param {{status?: string, savedToServer?: boolean}|null|undefined} entry tier hoặc withdraw-all
+ * @returns {boolean}
+ */
+export function isUnsavedSignature(entry) {
+  return entry?.status === "signed" && !entry.savedToServer;
+}
+
+/** Còn ít nhất một chữ ký đã ký nhưng chưa lưu trong state? */
+export function hasUnsavedSignatures(state) {
+  return state.presignedTiers.some(isUnsavedSignature) ||
+    isUnsavedSignature(state.presignedWithdrawAll);
+}

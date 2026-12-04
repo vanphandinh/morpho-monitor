@@ -7,7 +7,7 @@
  */
 
 import { encodeFunctionData, formatUnits, parseUnits } from "viem";
-import { retryTransient, stepNonce } from "./webapp-logic.mjs";
+import { hasUnsavedSignatures, isUnsavedSignature, retryTransient, stepNonce } from "./webapp-logic.mjs";
 import { esc } from "./webapp-render.mjs";
 import { apiUrl, CHAIN, CHAIN_ID, MORPHO_ABI, MORPHO_BLUE, state } from "./webapp-state.mjs";
 import { clearSession, getAuthHeaders, getProxyUrl, isAuthenticated, showPresignError, showPresignSuccess, updateAuthUI } from "./webapp-shell.mjs";
@@ -107,7 +107,7 @@ function invalidateSignatures(message) {
       tier.txHash = null;
       tier.amountWei = null;
       tier.signedNonce = null;
-      tier.saved = false;
+      tier.savedToServer = false;
       invalidated = true;
     }
   }
@@ -116,7 +116,7 @@ function invalidateSignatures(message) {
     state.presignedWithdrawAll.status = "pending";
     state.presignedWithdrawAll.txHash = null;
     state.presignedWithdrawAll.signedNonce = null;
-    state.presignedWithdrawAll.saved = false;
+    state.presignedWithdrawAll.savedToServer = false;
     withdrawAllInvalidated = true;
     invalidated = true;
   }
@@ -138,12 +138,6 @@ function resetWithdrawAllUI() {
   if (btn) btn.textContent = "🔄 Ký Rút Toàn Bộ Shares";
   const statusEl = document.getElementById("presign-withdraw-all-status");
   if (statusEl) statusEl.innerHTML = "";
-}
-
-/** Còn chữ ký nào CHƯA LƯU dùng lại được không (tier hoặc rút-toàn-bộ đang `signed`)? */
-function hasLiveSignatures() {
-  return state.presignedTiers.some((tier) => tier.status === "signed" && !tier.saved) ||
-    (state.presignedWithdrawAll?.status === "signed" && !state.presignedWithdrawAll.saved);
 }
 
 /**
@@ -256,7 +250,7 @@ export function resetPresignNonceState() {
   document.getElementById("presign-nonce").textContent = "—";
   setNonceStepperEnabled(false);
   updateNonceHint();
-  // Nút "Lưu" bám theo `hasLiveSignatures()`, nên `invalidateSignatures()` đã khoá nó khi có chữ ký
+  // Nút "Lưu" bám theo `hasUnsavedSignatures(state)`, nên `invalidateSignatures()` đã khoá nó khi có chữ ký
   // bị bỏ — không cần khoá tay. Nhưng nó chỉ báo lỗi khi THỰC SỰ có chữ ký bị bỏ, còn nonce vừa
   // biến mất mà không nói vì sao là chỗ dễ hiểu nhầm nhất ⇒ tự hiện banner cho ca chưa ký gì.
   const message = "Đã đổi tài khoản ví: nonce, sàn và các chữ ký đã ký ở tài khoản trước đều bị xoá. " +
@@ -671,13 +665,13 @@ async function findBundleNonceMismatches(bundle) {
 export function addPresetTier(amount) {
   // Tránh trùng lặp
   if (state.presignedTiers.some(t => t.amount === String(amount))) return;
-  state.presignedTiers.push({ amount: String(amount), amountWei: null, signedTx: null, status: "pending", saved: false });
+  state.presignedTiers.push({ amount: String(amount), amountWei: null, signedTx: null, status: "pending", savedToServer: false });
   renderTierList();
   updateSignButton();
 };
 
 export function addTier() {
-  state.presignedTiers.push({ amount: "", amountWei: null, signedTx: null, status: "pending", saved: false });
+  state.presignedTiers.push({ amount: "", amountWei: null, signedTx: null, status: "pending", savedToServer: false });
   renderTierList();
   updateSignButton();
 };
@@ -697,7 +691,7 @@ export function updateTierAmount(index, value) {
     state.presignedTiers[index].amountWei = null;
     state.presignedTiers[index].signedNonce = null;
     state.presignedTiers[index].status = "pending";
-    state.presignedTiers[index].saved = false;
+    state.presignedTiers[index].savedToServer = false;
     document.getElementById("btn-save-server").disabled = true;
   }
   updateSignButton();
@@ -927,7 +921,7 @@ export async function signAllTiers() {
 
       tier.amountWei = assets.toString();
       tier.status = "signed";
-      tier.saved = false;
+      tier.savedToServer = false;
       // Ghim nonce của chữ ký này: lần bấm Ký sau ở CÙNG nonce sẽ dùng lại thay vì ký lại.
       tier.signedNonce = tierNonce;
       signed++;
@@ -958,7 +952,7 @@ export async function signAllTiers() {
         ? " (chưa xác minh được nonce — proxy sẽ kiểm khi lưu)"
         : ` — proxy xác nhận đúng nonce ${state.presignedNonce}`);
   }
-  document.getElementById("btn-save-server").disabled = !hasLiveSignatures();
+  document.getElementById("btn-save-server").disabled = !hasUnsavedSignatures(state);
   document.getElementById("btn-sign-all").disabled = false;
   presignToast(
     signed > 0
@@ -1066,7 +1060,7 @@ export async function signWithdrawAll() {
         requested: state.presignedNonce,
         label: "Rút toàn bộ shares",
       }));
-      document.getElementById("btn-save-server").disabled = !hasLiveSignatures();
+      document.getElementById("btn-save-server").disabled = !hasUnsavedSignatures(state);
       return;
     }
 
@@ -1075,17 +1069,17 @@ export async function signWithdrawAll() {
       txHash: txHash,
       status: "signed",
       signedNonce: withdrawAllNonce,
-      saved: false,
+      savedToServer: false,
     };
 
     btn.textContent = "✅ Đã Ký";
     statusEl.innerHTML = '<span style="color:var(--green)">✅ Đã ký giao dịch rút toàn bộ shares thành công.</span>';
-    document.getElementById("btn-save-server").disabled = !hasLiveSignatures();
+    document.getElementById("btn-save-server").disabled = !hasUnsavedSignatures(state);
   } catch (err) {
     state.presignedWithdrawAll = { status: "error", error: err.message };
     btn.textContent = "🔄 Ký Rút Toàn Bộ Shares";
     statusEl.innerHTML = `<span style="color:var(--red)">❌ Lỗi: ${err.message}</span>`;
-    document.getElementById("btn-save-server").disabled = !hasLiveSignatures();
+    document.getElementById("btn-save-server").disabled = !hasUnsavedSignatures(state);
   } finally {
     isSigningInProgress = false;
     btn.disabled = false;
@@ -1112,9 +1106,9 @@ function markBundleSaved(bundle) {
   if (savedHashes.size === 0) return;
   const isSavedHash = (hash) => hash && savedHashes.has(String(hash).toLowerCase());
   for (const tier of state.presignedTiers) {
-    if (isSavedHash(tier.txHash)) tier.saved = true;
+    if (isSavedHash(tier.txHash)) tier.savedToServer = true;
   }
-  if (isSavedHash(state.presignedWithdrawAll?.txHash)) state.presignedWithdrawAll.saved = true;
+  if (isSavedHash(state.presignedWithdrawAll?.txHash)) state.presignedWithdrawAll.savedToServer = true;
 }
 
 function buildPresignedBundle() {
@@ -1122,7 +1116,7 @@ function buildPresignedBundle() {
   readGasInputs();
   // Chỉ gửi chữ ký CHƯA LƯU: proxy đã xoá capture của các tx đã lưu thành
   // công, còn server đã merge chúng vào rung (2026-12-04).
-  const signedTiers = state.presignedTiers.filter(t => t.status === "signed" && !t.saved);
+  const signedTiers = state.presignedTiers.filter(isUnsavedSignature);
   // Gửi metadata (không signedTx) — proxy sẽ ghép với signed tx đã capture
   const tiers = signedTiers.map((tier) => ({
     amount: tier.amount,
@@ -1133,7 +1127,7 @@ function buildPresignedBundle() {
   }));
 
   // Append withdraw-all-shares entry nếu đã ký và CHƯA lưu
-  if (state.presignedWithdrawAll && state.presignedWithdrawAll.status === "signed" && !state.presignedWithdrawAll.saved) {
+  if (isUnsavedSignature(state.presignedWithdrawAll)) {
     tiers.push({
       type: "all-shares",
       sharesWei: state.presignedWithdrawAll.sharesWei,
@@ -1222,10 +1216,11 @@ export async function saveToServer() {
         `Monitor sẽ tự động broadcast khi có thanh khoản.`
       );
       // Trả nút về đúng nhãn: "✅ Đã Lưu" + disabled từng là ngõ cụt — lưu xong muốn lưu
-      // đợt kế phải F5. Giữ disabled để không POST trùng CÙNG bundle; lượt ký kế tiếp
-      // (tier mới, nonce mới, rút toàn bộ) tự mở lại nút này.
+      // đợt kế phải F5. Chỉ khoá khi KHÔNG còn chữ ký chưa lưu (không POST trùng CÙNG
+      // bundle). Nếu người dùng ký thêm đúng lúc request đang bay, chữ ký đó không nằm
+      // trong bundle vừa lưu ⇒ nút phải mở lại để gửi nó ở lần kế tiếp.
       document.getElementById("btn-save-server").textContent = "💾 Lưu Lên Server";
-      document.getElementById("btn-save-server").disabled = true;
+      document.getElementById("btn-save-server").disabled = !hasUnsavedSignatures(state);
       presignToast(
         `💾 Đã lưu ${result.tiers} giao dịch lên server — thêm mốc hoặc đổi nonce rồi ký tiếp, không cần tải lại trang.`
       );
@@ -1292,7 +1287,7 @@ export async function saveToServer() {
       // thông báo cuối cùng (thứ người dùng đọc) phải là thông báo nói rõ VÌ SAO bị từ chối.
       // Nút lưu: chỉ bật lại khi CÒN chữ ký sống — nonce đổi thì `fetchNonce()` vừa vô hiệu hết, mời
       // bấm lại chỉ để nhận "không có giao dịch nào đã ký để lưu".
-      document.getElementById("btn-save-server").disabled = !hasLiveSignatures();
+      document.getElementById("btn-save-server").disabled = !hasUnsavedSignatures(state);
       document.getElementById("btn-save-server").textContent = "💾 Lưu Lên Server";
       showPresignError(
         headline +
