@@ -107,6 +107,7 @@ function invalidateSignatures(message) {
       tier.txHash = null;
       tier.amountWei = null;
       tier.signedNonce = null;
+      tier.saved = false;
       invalidated = true;
     }
   }
@@ -115,6 +116,7 @@ function invalidateSignatures(message) {
     state.presignedWithdrawAll.status = "pending";
     state.presignedWithdrawAll.txHash = null;
     state.presignedWithdrawAll.signedNonce = null;
+    state.presignedWithdrawAll.saved = false;
     withdrawAllInvalidated = true;
     invalidated = true;
   }
@@ -138,10 +140,10 @@ function resetWithdrawAllUI() {
   if (statusEl) statusEl.innerHTML = "";
 }
 
-/** Còn chữ ký nào dùng lại được không (tier hoặc rút-toàn-bộ đang `signed`)? */
+/** Còn chữ ký nào CHƯA LƯU dùng lại được không (tier hoặc rút-toàn-bộ đang `signed`)? */
 function hasLiveSignatures() {
-  return state.presignedTiers.some((tier) => tier.status === "signed") ||
-    state.presignedWithdrawAll?.status === "signed";
+  return state.presignedTiers.some((tier) => tier.status === "signed" && !tier.saved) ||
+    (state.presignedWithdrawAll?.status === "signed" && !state.presignedWithdrawAll.saved);
 }
 
 /**
@@ -669,13 +671,13 @@ async function findBundleNonceMismatches(bundle) {
 export function addPresetTier(amount) {
   // Tránh trùng lặp
   if (state.presignedTiers.some(t => t.amount === String(amount))) return;
-  state.presignedTiers.push({ amount: String(amount), amountWei: null, signedTx: null, status: "pending" });
+  state.presignedTiers.push({ amount: String(amount), amountWei: null, signedTx: null, status: "pending", saved: false });
   renderTierList();
   updateSignButton();
 };
 
 export function addTier() {
-  state.presignedTiers.push({ amount: "", amountWei: null, signedTx: null, status: "pending" });
+  state.presignedTiers.push({ amount: "", amountWei: null, signedTx: null, status: "pending", saved: false });
   renderTierList();
   updateSignButton();
 };
@@ -695,6 +697,7 @@ export function updateTierAmount(index, value) {
     state.presignedTiers[index].amountWei = null;
     state.presignedTiers[index].signedNonce = null;
     state.presignedTiers[index].status = "pending";
+    state.presignedTiers[index].saved = false;
     document.getElementById("btn-save-server").disabled = true;
   }
   updateSignButton();
@@ -924,6 +927,7 @@ export async function signAllTiers() {
 
       tier.amountWei = assets.toString();
       tier.status = "signed";
+      tier.saved = false;
       // Ghim nonce của chữ ký này: lần bấm Ký sau ở CÙNG nonce sẽ dùng lại thay vì ký lại.
       tier.signedNonce = tierNonce;
       signed++;
@@ -1071,6 +1075,7 @@ export async function signWithdrawAll() {
       txHash: txHash,
       status: "signed",
       signedNonce: withdrawAllNonce,
+      saved: false,
     };
 
     btn.textContent = "✅ Đã Ký";
@@ -1087,10 +1092,37 @@ export async function signWithdrawAll() {
   }
 };
 
+/**
+ * Đánh dấu các chữ ký VỪA được /bundle nhận là đã lưu (2026-12-04).
+ *
+ * Vì sao cần: proxy `clearMatchedCaptured()` xoá signed tx khỏi buffer capture
+ * ngay sau khi lưu thành công. Gửi lại txHash của chúng ở lần Lưu kế tiếp ⇒
+ * `matchTiersToCaptured` không còn byte để ghép và trả
+ * "Tier txHash không match captured txs (partial match rejected)", dù các tier
+ * đó đã nằm trên server. Chỉ đánh dấu đúng các hash trong bundle ĐÃ gửi thành
+ * công — chữ ký mới ký trong lúc request đang bay vẫn chưa lưu và được gửi lại.
+ */
+function markBundleSaved(bundle) {
+  const savedHashes = new Set(
+    (bundle?.tiers || [])
+      .map((tier) => tier.txHash)
+      .filter(Boolean)
+      .map((hash) => String(hash).toLowerCase())
+  );
+  if (savedHashes.size === 0) return;
+  const isSavedHash = (hash) => hash && savedHashes.has(String(hash).toLowerCase());
+  for (const tier of state.presignedTiers) {
+    if (isSavedHash(tier.txHash)) tier.saved = true;
+  }
+  if (isSavedHash(state.presignedWithdrawAll?.txHash)) state.presignedWithdrawAll.saved = true;
+}
+
 function buildPresignedBundle() {
   // Đọc gas mới nhất từ input (phòng trường hợp user sửa sau khi ký)
   readGasInputs();
-  const signedTiers = state.presignedTiers.filter(t => t.status === "signed");
+  // Chỉ gửi chữ ký CHƯA LƯU: proxy đã xoá capture của các tx đã lưu thành
+  // công, còn server đã merge chúng vào rung (2026-12-04).
+  const signedTiers = state.presignedTiers.filter(t => t.status === "signed" && !t.saved);
   // Gửi metadata (không signedTx) — proxy sẽ ghép với signed tx đã capture
   const tiers = signedTiers.map((tier) => ({
     amount: tier.amount,
@@ -1100,8 +1132,8 @@ function buildPresignedBundle() {
     txHash: tier.txHash,       // match với signedTx trong proxy
   }));
 
-  // Append withdraw-all-shares entry nếu đã ký
-  if (state.presignedWithdrawAll && state.presignedWithdrawAll.status === "signed") {
+  // Append withdraw-all-shares entry nếu đã ký và CHƯA lưu
+  if (state.presignedWithdrawAll && state.presignedWithdrawAll.status === "signed" && !state.presignedWithdrawAll.saved) {
     tiers.push({
       type: "all-shares",
       sharesWei: state.presignedWithdrawAll.sharesWei,
@@ -1183,6 +1215,7 @@ export async function saveToServer() {
     }
     const result = await resp.json();
     if (result.ok) {
+      markBundleSaved(bundle);
       showPresignSuccess(
         `✅ Đã lưu ${result.tiers} giao dịch lên server!<br>` +
         `Proxy đã capture signed tx + gửi bundle đến server.<br>` +

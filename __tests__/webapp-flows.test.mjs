@@ -212,19 +212,20 @@ describe("đường tiền — lưu bundle lên server", () => {
     }
   });
 
-  it("bundle 'rút toàn bộ shares' dùng nhánh all-shares (amountWei = 0, sharesWei thật)", () => {
+  it("bundle 'rút toàn bộ shares' chỉ gửi chữ ký MỚI; 2 tier đã lưu do server merge giữ", () => {
     const body = bundleBodies(stepNamed("save-to-server-all-shares"))[0];
-    // D12 đã sửa: `signWithdrawAll` không còn vô hiệu các mốc đã ký, nên rung 2 tier + all-shares
-    // cùng sống sót vào bundle — 3 entry, không phải 1.
-    expect(body.tiers).toHaveLength(3);
+    // 2026-12-04: `save-to-server-tiers` trước đó đã lưu 2 tier và proxy xoá capture của chúng
+    // (`clearMatchedCaptured`). Gửi lại txHash cũ ở đây khiến proxy trả
+    // "Tier txHash không match captured txs (partial match rejected)" — bundle sau chỉ mang
+    // all-shares MỚI; server merge theo nonce giữ nguyên 2 tier cũ.
+    expect(body.tiers).toHaveLength(1);
     const allShares = body.tiers.find((tier) => tier.type === "all-shares");
     expect(allShares).toBeTruthy();
     expect(allShares.sharesWei).toBe("500000000");
     expect(allShares.amountWei).toBe("0");
     expect(allShares.txHash).toBe(fakeHash(3));
-    const tierEntries = body.tiers.filter((tier) => tier.type === undefined);
-    expect(tierEntries.map((tier) => tier.amount)).toEqual(["100", "250"]);
-    expect(tierEntries.map((tier) => tier.txHash)).toEqual([fakeHash(1), fakeHash(2)]);
+    // Không có tier thường nào bị gửi lại cùng all-shares.
+    expect(body.tiers.filter((tier) => tier.type === undefined)).toHaveLength(0);
   });
 
   it("D12: ký rút-toàn-bộ-shares GIỮ NGUYÊN chữ ký các mốc đã ký trước đó (gas không đổi)", () => {
@@ -337,8 +338,9 @@ describe("lưới hồi quy — trace đã đóng băng", () => {
   it("kịch bản hiện tại tái tạo đúng trace đã đóng băng (đóng băng lại sau khi sửa D12)", () => {
     // Fixture sinh lần đầu từ cây TRƯỚC P5 (0 khác biệt qua `npm run diff:refactor`), rồi được ĐÓNG
     // BĂNG LẠI sau khi sửa D12 có chủ ý — khác biệt duy nhất so với bản trước là bước
-    // `sign-withdraw-all` (không còn "Gas đã thay đổi") và bước `save-to-server-all-shares`
-    // (lưu 3 entry thay vì 1). Vẫn 19 bước · 46 lời gọi ra dây.
+    // `sign-withdraw-all` (không còn "Gas đã thay đổi"). Đóng băng lại lần nữa (2026-12-04) sau khi
+    // sửa "chỉ gửi chữ ký CHƯA lưu": bước `save-to-server-all-shares` gửi 1 entry (all-shares mới)
+    // thay vì 3 — 2 tier trước đó đã lưu và được server merge giữ lại. Vẫn 19 bước · 54 lời gọi ra dây.
     // Chuẩn hoá CRLF: repo bật `core.autocrlf=true`, nên trên checkout Windows file fixture ra khỏi
     // git sẽ có `\r\n` — so nguyên chuỗi là test tự vỡ theo hệ điều hành, không phải theo hành vi.
     const frozen = fs.readFileSync(FIXTURE, "utf8").replace(/\r\n/g, "\n");

@@ -166,7 +166,7 @@ export const state = {
   // Stepper nonce (2026-09-25): sàn = nonce on-chain lần fetch gần nhất.
   // Chỉnh nonce (±) chỉ được phép sau khi đã có sàn này.
   onChainPendingNonce: null,
-  presignedTiers: [],       // { amount: string, amountWei: string, signedTx: string, status: 'pending'|'signing'|'signed'|'error' }
-  presignedWithdrawAll: null, // { sharesWei: string, txHash: string, status: 'pending'|'signing'|'signed'|'error' }
+  presignedTiers: [],       // { amount: string, amountWei: string, signedTx: string, status: 'pending'|'signing'|'signed'|'error', saved: boolean }
+  presignedWithdrawAll: null, // { sharesWei: string, txHash: string, status: 'pending'|'signing'|'signed'|'error', saved: boolean }
 };
 Object.seal(state);

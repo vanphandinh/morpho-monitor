@@ -162,7 +162,10 @@ describe("ký presign liên tục (không cần refresh)", () => {
     expect(app.text("progress-text")).toContain("Không có mốc mới");
     expectToastShowing("không có gì mới để ký");
     expectToastAutoHides();
-    expect(el("btn-save-server").disabled, "chữ ký còn sống ⇒ vẫn lưu lại được").toBe(false);
+    // 2026-12-04: mọi chữ ký đã LƯU thành công thì không còn gì để POST — proxy đã xoá
+    // signed tx khỏi buffer capture. Nút Lưu phải ở trạng thái khoá thay vì mời bấm
+    // rồi nhận "Tier txHash không match captured txs".
+    expect(el("btn-save-server").disabled, "không còn chữ ký CHƯA lưu ⇒ Lưu phải khoá").toBe(true);
   });
 
   it("lỗi gas vẫn là banner LỖI trong #presign-result, toast không bị dùng thay banner", async () => {
